@@ -127,8 +127,8 @@ class ListeningStatsDatabase(context: Context) :
                 topArtists.add(
                     RankedStat(
                         label = c.getString(0),
-                        totalMs = c.getLong(2),
-                        plays = c.getInt(3)
+                        totalMs = c.getLong(1),
+                        plays = c.getInt(2)
                     )
                 )
             }
