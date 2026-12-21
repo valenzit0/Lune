@@ -55,7 +55,7 @@ class PlaybackManager private constructor(private val context: Context) {
         internal set
     private var shuffledIndices: List<Int> = emptyList()
     private var currentShufflePosition: Int = -1
-    
+
     var sortOption by mutableStateOf(settings.sortOption)
         private set
     var isSortAscending by mutableStateOf(settings.isSortAscending)
@@ -66,10 +66,10 @@ class PlaybackManager private constructor(private val context: Context) {
     var isAutomix by mutableStateOf(settings.isAutomix)
     var repeatMode by mutableStateOf(settings.repeatMode) // 0: Off, 1: One, 2: All
     var isQueueFinished by mutableStateOf(false) // true when last song ended naturally
-    var isTransitioning by mutableStateOf(false) 
-    
-    val recentlyPlayed = mutableStateListOf<Song>() 
-    
+    var isTransitioning by mutableStateOf(false)
+
+    val recentlyPlayed = mutableStateListOf<Song>()
+
     var isEqEnabled by mutableStateOf(settings.isEqEnabled)
         private set
     var eqBandsCount: Short by mutableStateOf(0)
@@ -137,7 +137,6 @@ class PlaybackManager private constructor(private val context: Context) {
 
     fun restorePlaybackState(songs: List<Song> = emptyList()) {
         val svc = musicService
-        // If music is already playing or actively loaded in service, NEVER overwrite with old disk state!
         if (isPlaying || svc?.isPlaying() == true) {
             stateRestored = true
             return
@@ -175,7 +174,6 @@ class PlaybackManager private constructor(private val context: Context) {
             listOf(restoredCurrent)
         }
 
-        // Read shuffle preference for this playlist
         val plId = saved.playlistId
         val shuffle = if (plId != null) settings.getPlaylistShuffle(plId) else settings.isShuffle
 
@@ -198,7 +196,6 @@ class PlaybackManager private constructor(private val context: Context) {
         isShuffle = shuffle
 
         if (shuffle && saved.shuffledIndices.isNotEmpty()) {
-            // Validate and restore shuffled indices
             val validIndices = saved.shuffledIndices.filter { it < finalQueue.size }
             if (validIndices.isNotEmpty()) {
                 shuffledIndices = validIndices
@@ -219,12 +216,10 @@ class PlaybackManager private constructor(private val context: Context) {
         }
         stateRestored = true
 
-        // If music is already playing in service, do NOT disrupt it
         if (svc?.isPlaying() == true || svc?.hasPlayer() == true) {
             return
         }
 
-        // Restore playback position (always paused — user taps play to resume)
         try {
             if (svc != null) {
                 svc.restorePlayback(currentSong ?: restoredCurrent, saved.playbackPositionMs, andPlay = false)
@@ -268,16 +263,14 @@ class PlaybackManager private constructor(private val context: Context) {
     private val managerScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var statsJob: Job? = null
     private var pendingStatsTimeMs: Long = 0
-    
-    var sleepTimerMinutes by mutableStateOf(0) // 0 means off
+
+    var sleepTimerMinutes by mutableStateOf(0)
     private var sleepTimerHandler: android.os.Handler? = null
     private var sleepTimerRunnable: Runnable? = null
 
-    // Visualizer
     var isFullPlayerVisualizerEnabled by mutableStateOf(settings.isFullPlayerVisualizerEnabled)
     var isMiniPlayerVisualizerEnabled by mutableStateOf(settings.isMiniPlayerVisualizerEnabled)
-    
-    // Cover Lyrics
+
     var showCoverLyrics by mutableStateOf(settings.showCoverLyrics)
 
     init {
@@ -296,12 +289,12 @@ class PlaybackManager private constructor(private val context: Context) {
         showCoverLyrics = showing
         settings.showCoverLyrics = showing
     }
-    
+
     private val _visualizerData = MutableStateFlow(FloatArray(48) { 0.1f })
     val visualizerData = _visualizerData.asStateFlow()
     private var visualizer: Visualizer? = null
     private var lastMagnitudes = FloatArray(48) { 0.1f }
-    private val smoothingFactor = 1f // 0.7f for very fast and reactive movement
+    private val smoothingFactor = 1f
 
     private val _favoriteChanged = MutableSharedFlow<Pair<Long, Boolean>>(extraBufferCapacity = 1)
     val favoriteChanged: SharedFlow<Pair<Long, Boolean>> = _favoriteChanged.asSharedFlow()
@@ -309,10 +302,6 @@ class PlaybackManager private constructor(private val context: Context) {
     private val _refreshNotification = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val refreshNotification: SharedFlow<Unit> = _refreshNotification.asSharedFlow()
 
-
-
-
-    // Audio Output Monitoring
     var currentOutputName by mutableStateOf(context.getString(R.string.output_speaker))
     var currentOutputIcon by mutableStateOf(Icons.Default.Speaker)
     var currentVolumePercent by mutableStateOf(0f)
@@ -351,7 +340,6 @@ class PlaybackManager private constructor(private val context: Context) {
 
             val svc = musicService
             if (svc != null && (svc.isPlaying() || svc.hasPlayer())) {
-                // If service is already active, cancel any pending restore that would pause or overwrite it
                 pendingRestoreSong = null
                 val svcSong = svc.currentSong()
                 if (svcSong != null) {
@@ -370,7 +358,7 @@ class PlaybackManager private constructor(private val context: Context) {
                 }
             }
 
-            pendingPlaySong?.let { 
+            pendingPlaySong?.let {
                 try {
                     musicService?.playSong(it)
                 } catch (e: Exception) {
@@ -392,7 +380,7 @@ class PlaybackManager private constructor(private val context: Context) {
 
         fun getInstance(context: Context): PlaybackManager {
             return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: PlaybackManager(context.applicationContext).also { 
+                INSTANCE ?: PlaybackManager(context.applicationContext).also {
                     INSTANCE = it
                     it.bindService()
                     it.initAudioOutputMonitoring()
@@ -416,13 +404,12 @@ class PlaybackManager private constructor(private val context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             val devices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
             var bestDevice: AudioDeviceInfo? = null
-            
-            // Priority: Bluetooth > Wired > Speaker
+
             for (device in devices) {
                 when (device.type) {
                     AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> {
                         bestDevice = device
-                        break 
+                        break
                     }
                     AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET -> {
                         if (bestDevice == null || (bestDevice.type != AudioDeviceInfo.TYPE_BLUETOOTH_A2DP && bestDevice.type != AudioDeviceInfo.TYPE_BLUETOOTH_SCO)) {
@@ -431,7 +418,7 @@ class PlaybackManager private constructor(private val context: Context) {
                     }
                 }
             }
-            
+
             if (bestDevice != null) {
                 currentOutputName = if (bestDevice.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || bestDevice.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
                     context.getString(R.string.output_bluetooth)
@@ -448,7 +435,6 @@ class PlaybackManager private constructor(private val context: Context) {
                 currentOutputIcon = Icons.Default.Speaker
             }
         } else {
-            // Simplified for older APIs
             currentOutputName = context.getString(R.string.output_speaker)
             currentOutputIcon = Icons.Default.Speaker
         }
@@ -458,6 +444,16 @@ class PlaybackManager private constructor(private val context: Context) {
         Intent(context, MusicService::class.java).also { intent ->
             context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
         }
+    }
+
+    private fun notifyTrackerPlaying(song: Song) {
+        com.demonlab.lune.stats.ListeningTracker.onTrackPlaying(
+            context = context,
+            trackId = song.id.toString(),
+            title = song.title,
+            artist = song.artist,
+            album = song.album
+        )
     }
 
     fun play(song: Song, playlist: List<Song> = emptyList(), playlistId: Long? = null, playlistName: String? = null, category: String? = null, fromQueue: Boolean = false, shuffleMode: Boolean? = null, sections: List<QueuedSection> = emptyList()) {
@@ -484,13 +480,12 @@ class PlaybackManager private constructor(private val context: Context) {
             activePlaylistId = playlistId
             activePlaylistName = playlistName
             resetQueueCounts()
-            
+
             if (category != null) {
                 activeCategory = category
                 settings.activeCategory = category
             }
 
-            // Sync shuffle state for this playlist/context
             if (playlistId != null) {
                 isShuffle = shuffleMode ?: settings.getPlaylistShuffle(playlistId)
                 if (shuffleMode != null && settings.getPlaylistShuffle(playlistId) != shuffleMode) {
@@ -500,20 +495,19 @@ class PlaybackManager private constructor(private val context: Context) {
                 isShuffle = shuffleMode ?: settings.isShuffle
                 if (shuffleMode != null) settings.isShuffle = shuffleMode
             }
-            
+
             if (isShuffle) {
                 updateShuffledQueue()
             }
         } else if (!fromQueue && playlist.isNotEmpty() && isShuffle) {
-            // Clicked from a playlist that is already active
             updateShuffledQueue()
         }
-        
+
         isQueueFinished = false
         settings.lastPlayedSongId = song.id
-        
+
         startStatsTracking()
-        // Ensure currentShufflePosition is updated
+        notifyTrackerPlaying(song)
         if (isShuffle && (shuffledIndices.size != activePlaylist.size)) {
             updateShuffledQueue()
         } else if (isShuffle && shuffledIndices.isNotEmpty()) {
@@ -536,7 +530,6 @@ class PlaybackManager private constructor(private val context: Context) {
             }
         }
 
-        // Ensure service is started as a foreground service
         Intent(context, MusicService::class.java).also { intent ->
             intent.data = song.uri
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -557,8 +550,7 @@ class PlaybackManager private constructor(private val context: Context) {
         } else {
             pendingPlaySong = song
         }
-        
-        // Record stat: New Play
+
         updatePlaybackStats("SONG", "SONG_${song.id}", incrementCount = true)
         val trimmedArtist = song.artist.trim()
         if (trimmedArtist.isNotBlank() && !trimmedArtist.equals("<unknown>", ignoreCase = true)) {
@@ -579,7 +571,6 @@ class PlaybackManager private constructor(private val context: Context) {
             return
         }
 
-        // Check permission before starting
         if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             return
         }
@@ -622,9 +613,8 @@ class PlaybackManager private constructor(private val context: Context) {
         val newMagnitudes = FloatArray(barCount)
 
         if (isFft) {
-            // Check if FFT has non-zero data (many Android HALs return all zeros in offload mode)
             val hasSignal = data.any { it.toInt() != 0 }
-            if (!hasSignal) return // Let waveform data capture handle it
+            if (!hasSignal) return
 
             val step = maxOf(1, (data.size / 2) / barCount)
             for (i in 0 until barCount) {
@@ -639,7 +629,6 @@ class PlaybackManager private constructor(private val context: Context) {
             lastMagnitudes = newMagnitudes
             _visualizerData.value = newMagnitudes
         } else {
-            // Raw PCM waveform: 8-bit unsigned (0..255), 128 is center/silence
             val chunkSize = data.size / barCount
             if (chunkSize <= 0) return
             for (i in 0 until barCount) {
@@ -723,7 +712,6 @@ class PlaybackManager private constructor(private val context: Context) {
         }
     }
 
-
     private var lastManualSkipTime = 0L
 
     fun playNextFromService(isNaturalEnd: Boolean = false, startPlayback: Boolean = true) {
@@ -742,8 +730,8 @@ class PlaybackManager private constructor(private val context: Context) {
         if (frontQueueInsertCount > 0) {
             frontQueueInsertCount--
         }
-        
-        if (repeatMode == 1 && isNaturalEnd) { // Repeat One (fallback if looping not active)
+
+        if (repeatMode == 1 && isNaturalEnd) {
             if (startPlayback) {
                 currentSong?.let { play(it) }
             }
@@ -758,19 +746,18 @@ class PlaybackManager private constructor(private val context: Context) {
             }
             val nextPos = (currentShufflePosition + advance)
             if (nextPos >= shuffledIndices.size) {
-                if (repeatMode == 2 || activeCategory == "MIXES") { // Repeat All or AI Mix continuous session
+                if (repeatMode == 2 || activeCategory == "MIXES") {
                     currentShufflePosition = 0
                     activePlaylist[shuffledIndices[0]]
                 } else if (!isNaturalEnd) {
-                    // User explicitly pressed Next at end of queue: wrap around to start
                     currentShufflePosition = 0
                     activePlaylist[shuffledIndices[0]]
                 } else {
-                    // Natural end of queue: show Play icon and reset progress
                     isPlaying = false
                     isQueueFinished = true
                     savePlaybackState(wasPlaying = false)
                     musicService?.resetPlayerProgress()
+                    com.demonlab.lune.stats.ListeningTracker.onTrackEndedOrStopped()
                     return
                 }
             } else {
@@ -782,17 +769,16 @@ class PlaybackManager private constructor(private val context: Context) {
             val targetIndex = if (currentIndex != -1) currentIndex + advance else -1
             if (targetIndex != -1 && targetIndex < activePlaylist.size) {
                 activePlaylist[targetIndex]
-            } else if (repeatMode == 2 || activeCategory == "MIXES") { // Repeat All or AI Mix continuous session
+            } else if (repeatMode == 2 || activeCategory == "MIXES") {
                 activePlaylist[0]
             } else if (!isNaturalEnd) {
-                // User explicitly pressed Next at end of queue: wrap around to start
                 activePlaylist[0]
             } else {
-                // Natural end of queue: show Play icon and reset progress
                 isPlaying = false
                 isQueueFinished = true
                 savePlaybackState(wasPlaying = false)
                 musicService?.resetPlayerProgress()
+                com.demonlab.lune.stats.ListeningTracker.onTrackEndedOrStopped()
                 return
             }
         }
@@ -816,14 +802,13 @@ class PlaybackManager private constructor(private val context: Context) {
             restorePlaybackState()
         }
         if (activePlaylist.isEmpty()) return
-        
-        // Spotify-style: if > 3s into song, restart it; otherwise go to previous
+
         val currentPos = musicService?.currentPosition() ?: 0
         if (currentPos > 3000) {
             musicService?.seekTo(0)
             return
         }
-        
+
         val prevSong = if (isShuffle) {
             if (shuffledIndices.size != activePlaylist.size) {
                 updateShuffledQueue()
@@ -892,7 +877,6 @@ class PlaybackManager private constructor(private val context: Context) {
         }
     }
 
-    /** Preloads the next and previous album artwork into Coil memory cache for instantaneous transitions */
     fun preloadSurroundingArtwork() {
         val next = getNextSong()
         val prev = getPreviousSong()
@@ -913,15 +897,13 @@ class PlaybackManager private constructor(private val context: Context) {
         }
     }
 
-    /** Called after a metadata edit — updates currentSong and queue without changing isPlaying */
     fun updateSongMetadata(song: Song) {
         if (currentSong?.id == song.id) {
             currentSong = song
         }
-        
-        // Update the song in the active playlist (queue)
-        val newList = activePlaylist.map { 
-            if (it.id == song.id) song else it 
+
+        val newList = activePlaylist.map {
+            if (it.id == song.id) song else it
         }
         if (newList != activePlaylist) {
             activePlaylist = newList
@@ -938,7 +920,6 @@ class PlaybackManager private constructor(private val context: Context) {
         currentLyrics = null
     }
 
-    /** Called by MusicService after a crossfade completes — updates state without re-triggering playSong */
     fun updateCurrentSongState(song: Song) {
         currentSong?.let { old ->
             if (old.id != song.id) {
@@ -951,16 +932,15 @@ class PlaybackManager private constructor(private val context: Context) {
         }
         currentSong = song
         isPlaying = true
+        notifyTrackerPlaying(song)
         startVisualizer()
-        // Sync shuffle position if needed
         if (isShuffle && shuffledIndices.isNotEmpty()) {
             val idx = activePlaylist.indexOfFirst { it.id == song.id }
             if (idx != -1) {
                 currentShufflePosition = shuffledIndices.indexOf(idx)
             }
         }
-        
-        // Record stat: New Play (Automatic/Crossfade)
+
         updatePlaybackStats("SONG", "SONG_${song.id}", incrementCount = true)
         val trimmedArtist = song.artist.trim()
         if (trimmedArtist.isNotBlank() && !trimmedArtist.equals("<unknown>", ignoreCase = true)) {
@@ -983,6 +963,7 @@ class PlaybackManager private constructor(private val context: Context) {
         musicService?.pause()
         stopVisualizer()
         stopStatsTracking()
+        com.demonlab.lune.stats.ListeningTracker.onPaused()
     }
 
     fun resume() {
@@ -1001,6 +982,7 @@ class PlaybackManager private constructor(private val context: Context) {
         musicService?.resume()
         startVisualizer()
         startStatsTracking()
+        currentSong?.let { notifyTrackerPlaying(it) }
     }
 
     fun stop() {
@@ -1010,6 +992,7 @@ class PlaybackManager private constructor(private val context: Context) {
         musicService?.stopSelf()
         stopVisualizer()
         stopStatsTracking()
+        com.demonlab.lune.stats.ListeningTracker.onTrackEndedOrStopped()
     }
 
     fun stopAndClearQueue() {
@@ -1117,7 +1100,7 @@ class PlaybackManager private constructor(private val context: Context) {
         isSortAscending = ascending
         settings.sortOption = option
         settings.isSortAscending = ascending
-        
+
         resortActivePlaylist()
     }
 
@@ -1142,7 +1125,7 @@ class PlaybackManager private constructor(private val context: Context) {
             "TRACK_NUMBER" -> if (caseSensitive) compareBy<Song> { it.trackNumber }.thenBy { it.title } else compareBy<Song> { it.trackNumber }.thenBy { it.title.lowercase(java.util.Locale.getDefault()) }
             else -> if (caseSensitive) compareBy<Song> { it.title } else compareBy<Song> { it.title.lowercase(java.util.Locale.getDefault()) }
         }
-        
+
         return if (ascending) {
             list.sortedWith(comparator)
         } else {
@@ -1309,7 +1292,6 @@ class PlaybackManager private constructor(private val context: Context) {
             }
             eqBandLevels = currentBands.toList()
             settings.eqBandLevels = eqBandLevels.joinToString(",")
-            // Track active preset name
             val name = musicService?.equalizer?.getPresetName(presetIndex) ?: ""
             activeEqPresetName = name
             settings.activeEqPresetName = name
@@ -1345,7 +1327,6 @@ class PlaybackManager private constructor(private val context: Context) {
         } catch (_: Exception) {
             org.json.JSONArray()
         }
-        // Replace existing with same name or add new
         var found = false
         for (i in 0 until presets.length()) {
             val obj = presets.getJSONObject(i)
@@ -1506,7 +1487,7 @@ class PlaybackManager private constructor(private val context: Context) {
             30 -> 60
             else -> 0
         }
-        
+
         startSleepTimer()
     }
 
@@ -1582,20 +1563,18 @@ class PlaybackManager private constructor(private val context: Context) {
         val targetSong = song ?: currentSong ?: return null
         val newFavoriteStatus = !targetSong.isFavorite
         val updatedSong = targetSong.copy(isFavorite = newFavoriteStatus)
-        
+
         if (song == null || currentSong?.id == targetSong.id) {
             currentSong = updatedSong
         }
-        
-        // Update the song in the active playlist too
-        val newList = activePlaylist.map { 
-            if (it.id == targetSong.id) updatedSong else it 
+
+        val newList = activePlaylist.map {
+            if (it.id == targetSong.id) updatedSong else it
         }
         if (newList != activePlaylist) {
             activePlaylist = newList
         }
-        
-        // Persist to DB
+
         try {
             com.demonlab.lune.ai.LuneAiEngine.getInstance(context).onSongFavoriteToggled(targetSong, newFavoriteStatus)
         } catch (e: Exception) {
@@ -1608,7 +1587,7 @@ class PlaybackManager private constructor(private val context: Context) {
             _refreshNotification.tryEmit(Unit)
             onFavoriteToggled?.invoke(updatedSong)
         }
-        
+
         return updatedSong
     }
 
@@ -1782,7 +1761,6 @@ class PlaybackManager private constructor(private val context: Context) {
         activePlaylist = mutable
         val newIdx = insertPos
 
-        // Update queueSections to reflect the new activePlaylist layout
         if (queueSections.isNotEmpty()) {
             val songSectionIdx = queueSections.indexOfFirst { oldIdx in it.startIndex until (it.startIndex + it.count) }
             queueSections = queueSections.mapIndexed { idx, section ->
@@ -1839,7 +1817,7 @@ class PlaybackManager private constructor(private val context: Context) {
                 val moved = mutable.removeAt(fromIndex)
                 mutable.add(toIndex, moved)
                 shuffledIndices = mutable
-                
+
                 val currentIdx = activePlaylist.indexOfFirst { it.id == currentSong?.id }
                 if (currentIdx != -1) {
                     currentShufflePosition = shuffledIndices.indexOf(currentIdx)
