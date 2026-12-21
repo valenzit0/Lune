@@ -2,6 +2,7 @@ package com.demonlab.lune.stats
 
 import android.content.Context
 import android.os.SystemClock
+import com.demonlab.lune.tools.MusicProvider
 import java.util.concurrent.Executors
 
 object ListeningTracker {
@@ -87,7 +88,11 @@ object ListeningTracker {
 
     fun getSummary(context: Context, sinceMs: Long): WrappedSummary {
         init(context)
-        return db?.getSummary(sinceMs) ?: WrappedSummary(0L, 0, 0, emptyList(), emptyList())
+        val cachedSongs = runCatching {
+            MusicProvider(context.applicationContext).getCachedSongs()
+        }.getOrDefault(emptyList())
+        return db?.getSummary(sinceMs, cachedSongs)
+            ?: WrappedSummary(0L, 0, 0, emptyList(), emptyList())
     }
 
     private fun flushLocked(nowElapsed: Long) {
