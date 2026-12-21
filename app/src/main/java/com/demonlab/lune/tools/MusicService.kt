@@ -764,7 +764,7 @@ class MusicService : MediaLibraryService() {
                 }
                 ACTION_FAVORITE -> {
                     pm.toggleFavorite(onFavoriteToggled = { updatedSong ->
-                        val provider = MusicProvider(this)
+                        val provider = MusicProvider(this@MusicService)
                         provider.updateSongInCache(updatedSong)
                         showNotification(updatedSong, isPlaying())
                         updatePlaybackState()
