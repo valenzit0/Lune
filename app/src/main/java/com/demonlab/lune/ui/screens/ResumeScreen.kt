@@ -51,6 +51,7 @@ fun HomeScreen(
     onPlayToggle: () -> Unit,
 ) {
     val scrollState = rememberScrollState()
+    var showWrapped by remember { mutableStateOf(false) } // <-- AGREGAR ACÁ
     val sUnknownArtist = stringResource(R.string.unknown_artist)
     val sUnknownSong = stringResource(R.string.unknown_song)
 
@@ -356,6 +357,10 @@ fun HomeScreen(
             }
         }
     }
+    com.demonlab.lune.stats.WrappedSheetHost(
+        visible = showWrapped,
+        onDismiss = { showWrapped = false }
+    ) // <-- AGREGAR ACÁ
 }
 
 @Composable
