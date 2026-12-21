@@ -269,6 +269,14 @@ fun HomeScreen(
                 onPlayToggle = onPlayToggle
             )
         }
+        FilledTonalButton(
+            onClick = { showWrapped = true },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+        ) {
+            Text("Ver mi Wrapped")
+        }
 
         if (recommendations.isNotEmpty()) {
             AnimatedVisibility(
