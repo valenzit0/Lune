@@ -8,6 +8,9 @@ object ListeningTracker {
     private val ioExecutor = Executors.newSingleThreadExecutor()
 
     @Volatile
+    private var appContext: Context? = null
+
+    @Volatile
     private var db: ListeningStatsDatabase? = null
 
     private var currentTrackId: String? = null
@@ -20,10 +23,12 @@ object ListeningTracker {
     private var isPlaying: Boolean = false
 
     fun init(context: Context) {
+        val ctx = context.applicationContext
+        appContext = ctx
         if (db == null) {
             synchronized(this) {
                 if (db == null) {
-                    db = ListeningStatsDatabase(context.applicationContext)
+                    db = ListeningStatsDatabase(ctx)
                 }
             }
         }
@@ -70,7 +75,11 @@ object ListeningTracker {
     }
 
     @Synchronized
-    fun onTrackEndedOrStopped() {
+    fun onTrackEndedOrStopped(context: Context? = null) {
+        val ctx = context ?: appContext
+        if (ctx != null && db == null) {
+            init(ctx)
+        }
         val nowElapsed = SystemClock.elapsedRealtime()
         flushLocked(nowElapsed)
         resetTrackLocked()
