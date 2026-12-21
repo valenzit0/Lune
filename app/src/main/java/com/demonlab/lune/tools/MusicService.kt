@@ -170,14 +170,12 @@ class MusicService : MediaLibraryService() {
     private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         when (focusChange) {
             AudioManager.AUDIOFOCUS_LOSS -> {
-                // Permanent focus loss (another app claimed audio): pause
                 hasAudioFocus = false
                 resumeOnFocusGain = false
                 wasPlayingBeforeLoss = false
                 pause()
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                // Transient loss (incoming call, video in another app, etc): pause audio, maintain foreground state
                 if (hasAudioFocus) {
                     wasPlayingBeforeLoss = isPlaying()
                 }
@@ -189,14 +187,12 @@ class MusicService : MediaLibraryService() {
                 }
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                // Notification/brief sound: lower volume
                 isDucked = true
                 val (left, right) = getCurrentTargetVolumes()
                 mediaPlayer?.setVolume(left, right)
                 secondaryPlayer?.setVolume(left, right)
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
-                // Regained focus: restore volume and resume if we were playing or waiting for delayed focus
                 hasAudioFocus = true
                 isDucked = false
                 val (left, right) = getCurrentTargetVolumes()
@@ -251,8 +247,6 @@ class MusicService : MediaLibraryService() {
     }
 
     fun onAudioOutputDeviceChanged() {
-        // Audio output changed (e.g. Bluetooth connected/disconnected).
-        // Invalidate cached audio focus so next resume re-requests focus from system.
         hasAudioFocus = false
     }
 
@@ -266,7 +260,7 @@ class MusicService : MediaLibraryService() {
     override fun onCreate() {
         super.onCreate()
         audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
-        
+
         val channelId = "music_playback_channel"
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
             val channel = android.app.NotificationChannel(
@@ -274,7 +268,6 @@ class MusicService : MediaLibraryService() {
             )
             getSystemService(android.app.NotificationManager::class.java).createNotificationChannel(channel)
         }
-
 
         becomingNoisyReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
@@ -490,6 +483,7 @@ class MusicService : MediaLibraryService() {
                     notificationManager?.cancel(1)
                 } catch (_: Exception) {}
                 updatePlaybackState()
+                com.demonlab.lune.stats.ListeningTracker.onTrackEndedOrStopped()
                 stopSelf()
             }
             ACTION_UPDATE_WIDGET -> {
@@ -535,15 +529,11 @@ class MusicService : MediaLibraryService() {
                 notificationManager?.cancel(1)
             } catch (_: Exception) {}
             updatePlaybackState()
+            com.demonlab.lune.stats.ListeningTracker.onTrackEndedOrStopped()
             stopSelf()
             return
         }
 
-        // When stopOnTaskRemoved is false (default) and playback is ongoing:
-        // Keep the foreground service and playback running seamlessly in the background.
-        // We MUST NOT call super.onTaskRemoved(rootIntent) because MediaSessionService.onTaskRemoved
-        // evaluates isPlaybackOngoing() == false (since Lune manages its own custom foreground notification
-        // rather than Media3's internal MediaNotificationManager) and erroneously invokes stopSelf().
         Log.i("MusicService", "onTaskRemoved: keeping playback and notification active in background")
     }
 
@@ -774,7 +764,7 @@ class MusicService : MediaLibraryService() {
                 }
                 ACTION_FAVORITE -> {
                     pm.toggleFavorite(onFavoriteToggled = { updatedSong ->
-                        val provider = MusicProvider(applicationContext)
+                        val provider = MusicProvider(this)
                         provider.updateSongInCache(updatedSong)
                         showNotification(updatedSong, isPlaying())
                         updatePlaybackState()
@@ -1016,8 +1006,6 @@ class MusicService : MediaLibraryService() {
         activeSong = song
         wvDecodeJob?.cancel()
         wvDecodeJob = null
-        wvDecodeJob?.cancel()
-        wvDecodeJob = null
         crossfadeJob?.cancel()
         crossfadeJob = null
         isNotificationDismissed = false
@@ -1028,7 +1016,6 @@ class MusicService : MediaLibraryService() {
         acquireWakeLock()
         updateWidget()
 
-        // Promote service to foreground immediately with the active song
         showNotification(song, true)
 
         isPlayerPrepared = false
@@ -1107,7 +1094,6 @@ class MusicService : MediaLibraryService() {
                         updatePlaybackState()
                         pm.startVisualizer()
 
-                        // Load metadata/notifications AFTER starting for instant audio response
                         serviceScope.launch {
                             val art = fetchAlbumArt(song)
                             updateMetadata(song, art)
@@ -1123,7 +1109,6 @@ class MusicService : MediaLibraryService() {
                 setOnErrorListener { _, what, extra ->
                     Log.e("MusicService", "MediaPlayer error in playSong: what=$what, extra=$extra")
                     if (what == -38) {
-                        // Non-fatal native state warning (e.g. query before prepared), ignore and do NOT trigger onCompletion
                         true
                     } else if (what == MediaPlayer.MEDIA_ERROR_SERVER_DIED) {
                         isPlayerPrepared = false
@@ -1141,7 +1126,6 @@ class MusicService : MediaLibraryService() {
                         true
                     } else {
                         isPlayerPrepared = false
-                        // For fatal errors, cleanly skip to next song and return true so onCompletion doesn't double-fire
                         PlaybackManager.getInstance(applicationContext).playNextFromService(true)
                         true
                     }
@@ -1154,7 +1138,6 @@ class MusicService : MediaLibraryService() {
                 }
             }
 
-            // Start monitor regardless of metadata
             startCrossfadeMonitor()
         } catch (e: Exception) {
             Log.e("MusicService", "Error configuring MediaPlayer in playSong", e)
@@ -1190,7 +1173,6 @@ class MusicService : MediaLibraryService() {
                     val currentPos = mp.currentPosition
                     val duration = mp.duration
 
-                    // Detect seamless loop wrap-around (position resetting from end to start)
                     if (mp.isLooping && duration > 1000 && lastPos > (duration * 0.8f) && currentPos < (duration * 0.2f)) {
                         Log.d("MusicService", "Seamless loop wrap-around detected: $lastPos -> $currentPos ms")
                         updatePlaybackState()
@@ -1200,7 +1182,6 @@ class MusicService : MediaLibraryService() {
                     }
                     lastPos = currentPos
 
-                    // If track is looping, skip crossfade so seamless loop is not interrupted
                     if (mp.isLooping || playbackManager.shouldLoopCurrentSong()) {
                         delay(200)
                         continue
@@ -1211,12 +1192,10 @@ class MusicService : MediaLibraryService() {
                         val maxTriggerMs = if (settingsManager.isCrossfadeCustomDuration)
                             settingsManager.crossfadeDurationSeconds * 1000L else 12000L
 
-                        // Only fire if we have enough time left and are nearing the end
                         if (duration > maxTriggerMs && remaining in 1..maxTriggerMs && currentPos > (duration / 2)) {
                             val nextSong = playbackManager.getNextSong()
                             if (nextSong != null) {
                                 Log.d("MusicService", "Crossfade triggered with duration: $remaining ms")
-                                // We pass the remaining real time as the transition duration
                                 performCrossfade(nextSong, remaining.toLong())
                             }
                         }
@@ -1234,7 +1213,6 @@ class MusicService : MediaLibraryService() {
         val playbackManager = PlaybackManager.getInstance(applicationContext)
         playbackManager.isTransitioning = true
 
-        // Disable completion listener on current player to prevent EOF race condition during crossfade
         mediaPlayer?.setOnCompletionListener(null)
 
         crossfadeJob?.cancel()
@@ -1311,7 +1289,6 @@ class MusicService : MediaLibraryService() {
 
                 secondaryPlayer?.start()
 
-                // Recalculate exact remaining time on current player after preparation completed
                 val currentMp = mediaPlayer
                 val actualFadeMs = if (currentMp != null && isPlayerPrepared && currentMp.isPlaying) {
                     (currentMp.duration - currentMp.currentPosition).toLong().coerceIn(1000L, fadeDurationMs)
@@ -1333,7 +1310,6 @@ class MusicService : MediaLibraryService() {
 
                     val progress = i.toFloat() / steps
 
-                    // Smooth equal-power volume curves: fading out (1 - progress)^2, fading in progress^2
                     val volCurrent = ((1f - progress) * (1f - progress)).coerceIn(0f, 1f)
                     val volNext = (progress * progress).coerceIn(0f, 1f)
 
@@ -1380,8 +1356,7 @@ class MusicService : MediaLibraryService() {
 
                 mediaPlayer?.setVolume(1f, 1f)
                 applyBalance(PlaybackManager.getInstance(applicationContext).balance)
-                
-                // Reconfigure the listener for the promoted player
+
                 mediaPlayer?.isLooping = PlaybackManager.getInstance(applicationContext).shouldLoopCurrentSong()
                 mediaPlayer?.setOnCompletionListener {
                     if (!isCrossfading) {
@@ -1501,7 +1476,6 @@ class MusicService : MediaLibraryService() {
 
     fun pause() {
         pauseTimeoutJob?.cancel()
-        // Persist playback state immediately when paused (do NOT wait for timeout)
         PlaybackManager.getInstance(applicationContext).savePlaybackState(wasPlaying = false)
 
         pauseTimeoutJob = serviceScope.launch {
@@ -1662,7 +1636,6 @@ class MusicService : MediaLibraryService() {
         updateWidget()
     }
 
-    /** Seeks to position 0 without resuming playback. Called when queue ends naturally. */
     fun resetPlayerProgress() {
         isCrossfading = false
         PlaybackManager.getInstance(applicationContext).isTransitioning = false
@@ -1715,7 +1688,6 @@ class MusicService : MediaLibraryService() {
         if (andPlay) {
             requestAudioFocus()
             acquireWakeLock()
-            // Promote service to foreground immediately with the active song
             showNotification(song, true)
         }
 
@@ -1847,7 +1819,6 @@ class MusicService : MediaLibraryService() {
                 playbackManager.updateLyrics(null)
             }
 
-            // 0. Check custom lyrics saved by user
             val customLyrics = LyricsStorageManager.getInstance(applicationContext).getCustomLyrics(song)
             if (!customLyrics.isNullOrBlank()) {
                 Log.d("MusicService", "Found custom user lyrics for: ${song.title}")
@@ -1857,7 +1828,6 @@ class MusicService : MediaLibraryService() {
                 return@launch
             }
 
-            // 1. Try to find a .lrc file in the same directory, subdirectories or Music/Lyrics
             val songFile = File(song.path)
             val parentDir = songFile.parentFile
             val baseName = songFile.nameWithoutExtension
@@ -1904,7 +1874,6 @@ class MusicService : MediaLibraryService() {
                 }
             }
 
-            // 1.5 Try APEv2 embedded lyrics for WavPack (.wv)
             if (com.demonlab.lune.audio.WavPackDecoder.isWavPackPathOrUri(song.path, song.uri, song.format)) {
                 try {
                     val wvLyrics = if (song.path.isNotBlank()) {
@@ -1922,7 +1891,6 @@ class MusicService : MediaLibraryService() {
                 } catch (_: Throwable) {}
             }
 
-            // 2. Try to extract embedded lyrics via Jaudiotagger (Best for FLAC/Vorbis/ID3)
             try {
                 val f = File(song.path)
                 val audioFile = org.jaudiotagger.audio.AudioFileIO.read(f)
@@ -1949,15 +1917,13 @@ class MusicService : MediaLibraryService() {
                 Log.e("MusicService", "Jaudiotagger failed: ${e.message}")
             }
 
-            // 3. Fallback to MediaMetadataRetriever (Native)
             val retriever = MediaMetadataRetriever()
             try {
                 retriever.setDataSource(applicationContext, song.uri)
                 var embeddedLyrics = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    retriever.extractMetadata(13 /* MediaMetadataRetriever.METADATA_KEY_LYRIC */)
+                    retriever.extractMetadata(13)
                 } else null
 
-                // FLAC/Vorbis Fallback: If still null, try reading the file header for "LYRICS=" or "UNSYNCEDLYRICS="
                 Log.i("MusicService", "Extracted lyrics length from retriever: ${embeddedLyrics?.length ?: 0}")
 
                 if (embeddedLyrics.isNullOrBlank()) {
@@ -1986,7 +1952,6 @@ class MusicService : MediaLibraryService() {
             val file = File(path)
             if (!file.exists()) return null
 
-            // Read first 1MB. FLAC/MP3 metadata blocks are usually within this range.
             val bufferSize = 1024 * 1024
             val buffer = ByteArray(bufferSize.coerceAtMost(file.length().toInt()))
             file.inputStream().use { it.read(buffer) }
@@ -1996,16 +1961,12 @@ class MusicService : MediaLibraryService() {
                 val tagBytes = tag.toByteArray(Charsets.UTF_8)
                 val index = findBytes(buffer, tagBytes)
                 if (index != -1) {
-                    // Vorbis Comment Check: The 4 bytes before the tag name often store the length (Little Endian)
-                    // Format: [Length (4 bytes)] [NAME=VALUE]
-                    // Since 'index' points to 'NAME', the length field is at index-4
                     if (index >= 4) {
                         val len = (buffer[index - 4].toInt() and 0xFF) or
                                  ((buffer[index - 3].toInt() and 0xFF) shl 8) or
                                  ((buffer[index - 2].toInt() and 0xFF) shl 16) or
                                  ((buffer[index - 1].toInt() and 0xFF) shl 24)
 
-                        // If length is plausible (e.g. 100 bytes to 128KB), use it
                         if (len in tagBytes.size..131072) {
                             val totalLength = len - tagBytes.size
                             if (index + tagBytes.size + totalLength <= buffer.size) {
@@ -2017,7 +1978,6 @@ class MusicService : MediaLibraryService() {
                         }
                     }
 
-                    // Fallback to previous regex if Vorbis check fails
                     val start = index + tagBytes.size
                     val length = (65536).coerceAtMost(buffer.size - start)
                     val rawBytes = buffer.copyOfRange(start, start + length)
@@ -2064,8 +2024,6 @@ class MusicService : MediaLibraryService() {
                 bitmap
             }
 
-            // Adaptive compression: start at 88% quality, reduce quality if necessary to guarantee
-            // staying within safe Binder parcel limits (< 256 KB)
             var quality = 88
             var bytes: ByteArray
             while (true) {
@@ -2303,6 +2261,7 @@ class MusicService : MediaLibraryService() {
         pauseTimeoutJob?.cancel()
         try {
             PlaybackManager.getInstance(applicationContext).savePlaybackState(wasPlaying = false)
+            com.demonlab.lune.stats.ListeningTracker.onTrackEndedOrStopped()
             mediaPlayer?.setVolume(0f, 0f)
             secondaryPlayer?.setVolume(0f, 0f)
             mediaPlayer?.stop()
@@ -2345,22 +2304,13 @@ class MusicService : MediaLibraryService() {
         super.onDestroy()
     }
 
-    /**
-     * Safely executes an effect modification (such as disabling an effect)
-     * with a micro-fade (ramp-down -> action -> buffer settle -> ramp-up).
-     * This eliminates DC offset bursts, filter transient pops, and residual buffer clicks
-     * that occur when detaching or disabling DSP effects in direct hardware / AAudio exclusive mode.
-     */
     internal fun executeEffectTransition(isDisabling: Boolean, action: () -> Unit) {
         if (!isPlaying() || isCrossfading) {
-            // If not actively playing audio to the DAC or already in a crossfade volume ramp,
-            // execute immediately without interfering with volume.
             action()
             return
         }
 
         if (!isDisabling) {
-            // Enabling an effect is smooth as internal filter states start from zero
             action()
             return
         }
@@ -2369,7 +2319,6 @@ class MusicService : MediaLibraryService() {
         effectTransitionJob = serviceScope.launch {
             val (baseLeft, baseRight) = getCurrentTargetVolumes()
             try {
-                // Micro fade-out: smoothly attenuate to 0 over ~18ms (3 steps x 6ms)
                 val steps = 3
                 val stepDelay = 6L
                 for (step in (steps - 1) downTo 0) {
@@ -2381,13 +2330,10 @@ class MusicService : MediaLibraryService() {
                 mediaPlayer?.setVolume(0f, 0f)
                 secondaryPlayer?.setVolume(0f, 0f)
 
-                // Perform the DSP teardown / disable while DAC output is completely muted
                 action()
 
-                // Settle window (15ms) to allow hardware DMA / AAudio ringbuffers to clear
                 delay(15L)
 
-                // Micro fade-in: smoothly ramp back up to target volume over ~18ms
                 for (step in 1..steps) {
                     val scale = step.toFloat() / steps
                     val (curLeft, curRight) = getCurrentTargetVolumes()
@@ -2512,8 +2458,6 @@ class MusicService : MediaLibraryService() {
         spatialRampJob?.cancel()
         spatialRampJob = serviceScope.launch {
             if (!enabled) {
-                // When disabling spatial audio, Reverb must also be turned off immediately
-                // inside executeEffectTransition to avoid DSP feedback loop / loud pops on Android 11 / MIUI 12.5 HALs.
                 settingsManager.reverbPreset = 0
                 executeEffectTransition(true) {
                     reverbEffect?.setPreset(0)
@@ -2586,7 +2530,6 @@ class MusicService : MediaLibraryService() {
 
             if (appWidgetIds.isEmpty()) return@launch
 
-            // Fetch and process art only if song changed or cache is missing
             if (song != null && (lastSongForRounded != song || cachedRoundedArt == null)) {
                 val art = fetchAlbumArt(song)
                 if (art != null) {
@@ -2637,7 +2580,6 @@ class MusicService : MediaLibraryService() {
                     views.setImageViewResource(R.id.widget_play_pause,
                         if (isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play)
 
-                    // Audio Output
                     views.setImageViewResource(R.id.widget_output_icon, getOutputIconRes())
                     views.setTextViewText(R.id.widget_output_text, getOutputName())
 
@@ -2673,12 +2615,10 @@ class MusicService : MediaLibraryService() {
                     }
                 }
 
-                // Button Intents
                 views.setOnClickPendingIntent(R.id.widget_play_pause, getWidgetServicePendingIntent(if (isPlaying) ACTION_PAUSE else ACTION_PLAY))
                 views.setOnClickPendingIntent(R.id.widget_prev, getWidgetServicePendingIntent(ACTION_PREVIOUS))
                 views.setOnClickPendingIntent(R.id.widget_next, getWidgetServicePendingIntent(ACTION_NEXT))
 
-                // Open App
                 val intent = Intent(applicationContext, Lune::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK
                 }
