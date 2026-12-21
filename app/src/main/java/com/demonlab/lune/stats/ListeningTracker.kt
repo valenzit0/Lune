@@ -1,0 +1,115 @@
+package com.demonlab.lune.stats
+
+import android.content.Context
+import android.os.SystemClock
+import java.util.concurrent.Executors
+
+object ListeningTracker {
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+
+    @Volatile
+    private var db: ListeningStatsDatabase? = null
+
+    private var currentTrackId: String? = null
+    private var currentTitle: String = ""
+    private var currentArtist: String = ""
+    private var currentAlbum: String = ""
+    private var sessionStartedWallMs: Long = 0L
+    private var playSegmentStartElapsedMs: Long = 0L
+    private var accumulatedMs: Long = 0L
+    private var isPlaying: Boolean = false
+
+    fun init(context: Context) {
+        if (db == null) {
+            synchronized(this) {
+                if (db == null) {
+                    db = ListeningStatsDatabase(context.applicationContext)
+                }
+            }
+        }
+    }
+
+    @Synchronized
+    fun onTrackPlaying(
+        context: Context,
+        trackId: String,
+        title: String,
+        artist: String,
+        album: String
+    ) {
+        init(context)
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val nowWall = System.currentTimeMillis()
+
+        if (currentTrackId != null && currentTrackId != trackId) {
+            flushLocked(nowElapsed)
+            resetTrackLocked()
+        }
+
+        if (currentTrackId == null) {
+            currentTrackId = trackId
+            currentTitle = title
+            currentArtist = artist
+            currentAlbum = album
+            sessionStartedWallMs = nowWall
+            accumulatedMs = 0L
+        }
+
+        if (!isPlaying) {
+            isPlaying = true
+            playSegmentStartElapsedMs = nowElapsed
+        }
+    }
+
+    @Synchronized
+    fun onPaused() {
+        if (!isPlaying) return
+        val nowElapsed = SystemClock.elapsedRealtime()
+        accumulatedMs += (nowElapsed - playSegmentStartElapsedMs).coerceAtLeast(0L)
+        isPlaying = false
+    }
+
+    @Synchronized
+    fun onTrackEndedOrStopped() {
+        val nowElapsed = SystemClock.elapsedRealtime()
+        flushLocked(nowElapsed)
+        resetTrackLocked()
+    }
+
+    fun getSummary(context: Context, sinceMs: Long): WrappedSummary {
+        init(context)
+        return db?.getSummary(sinceMs) ?: WrappedSummary(0L, 0, 0, emptyList(), emptyList())
+    }
+
+    private fun flushLocked(nowElapsed: Long) {
+        if (isPlaying) {
+            accumulatedMs += (nowElapsed - playSegmentStartElapsedMs).coerceAtLeast(0L)
+            isPlaying = false
+        }
+        val id = currentTrackId ?: return
+        val duration = accumulatedMs
+        if (duration < 5_000L) return
+
+        val event = ListeningEvent(
+            trackId = id,
+            title = currentTitle,
+            artist = currentArtist,
+            album = currentAlbum,
+            startedAtMs = sessionStartedWallMs,
+            durationMs = duration
+        )
+        val targetDb = db ?: return
+        ioExecutor.execute { targetDb.insertEvent(event) }
+    }
+
+    private fun resetTrackLocked() {
+        currentTrackId = null
+        currentTitle = ""
+        currentArtist = ""
+        currentAlbum = ""
+        sessionStartedWallMs = 0L
+        playSegmentStartElapsedMs = 0L
+        accumulatedMs = 0L
+        isPlaying = false
+    }
+}
