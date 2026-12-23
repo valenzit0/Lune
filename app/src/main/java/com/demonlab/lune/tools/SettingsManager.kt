@@ -19,7 +19,6 @@ class SettingsManager(context: Context) {
     private val _customTitleFlow = MutableStateFlow(prefs.getString("custom_title", "") ?: "")
     val customTitleFlow: StateFlow<String> = _customTitleFlow.asStateFlow()
 
-
     var isFirstRun: Boolean
         get() = prefs.getBoolean("is_first_run", true)
         set(value) = prefs.edit().putBoolean("is_first_run", value).apply()
@@ -603,6 +602,14 @@ class SettingsManager(context: Context) {
         set(value) {
             _coverSpin.value = value
             prefs.edit().putBoolean("cover_spin", value).apply()
+        }
+
+    private val _coverVinylEffect = mutableStateOf(prefs.getBoolean("cover_vinyl_effect", false))
+    var coverVinylEffect: Boolean
+        get() = _coverVinylEffect.value
+        set(value) {
+            _coverVinylEffect.value = value
+            prefs.edit().putBoolean("cover_vinyl_effect", value).apply()
         }
 
     private val _physicalCoverStyle = mutableIntStateOf(
