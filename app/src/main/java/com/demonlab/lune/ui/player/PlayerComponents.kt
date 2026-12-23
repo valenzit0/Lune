@@ -106,9 +106,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import com.demonlab.lune.ui.activities.InteractiveVinylCover
-import com.demonlab.lune.ui.activities.JewelCaseCover
-import com.demonlab.lune.ui.activities.RetroCassetteCover
 import com.demonlab.lune.R
 import com.demonlab.lune.tools.PlaybackManager
 import com.demonlab.lune.tools.SettingsManager
@@ -119,6 +116,9 @@ import com.demonlab.lune.ui.components.SongCoverImage
 import com.demonlab.lune.ui.components.VinylRecordAsyncCover
 import com.demonlab.lune.ui.components.WaveformVisualizer
 import com.demonlab.lune.ui.activities.EqualizerActivity
+import com.demonlab.lune.ui.activities.InteractiveVinylCover
+import com.demonlab.lune.ui.activities.JewelCaseCover
+import com.demonlab.lune.ui.activities.RetroCassetteCover
 import com.demonlab.lune.ui.sheets.AddToPlaylistDialog
 import com.demonlab.lune.ui.sheets.AudioDetailsBottomSheet
 import com.demonlab.lune.ui.sheets.CustomRepeatDialog
@@ -821,13 +821,15 @@ fun FullPlayer(
     val settingsManager = remember { SettingsManager.getInstance(context) }
     val playbackManager = remember { PlaybackManager.getInstance(context) }
 
-
     val activity = context as? Activity
 
     var isGesturesEnabled by remember { mutableStateOf(settingsManager.isGesturesEnabled) }
     var swipeUpAction by remember { mutableIntStateOf(settingsManager.swipeUpAction) }
     var useAmoledPitchBlack by remember { mutableStateOf(settingsManager.useAmoledPitchBlack) }
     var isLyricsOnCoverEnabled by remember { mutableStateOf(settingsManager.isLyricsOnCoverEnabled) }
+    var physicalCoverStyle by remember { mutableIntStateOf(settingsManager.physicalCoverStyle) }
+    var jewelCaseGyroEnabled by remember { mutableStateOf(settingsManager.jewelCaseGyroEnabled) }
+    var vinylScrubEnabled by remember { mutableStateOf(settingsManager.vinylScrubEnabled) }
     val showCoverLyrics = playbackManager.showCoverLyrics
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -837,11 +839,18 @@ fun FullPlayer(
                 swipeUpAction = settingsManager.swipeUpAction
                 useAmoledPitchBlack = settingsManager.useAmoledPitchBlack
                 isLyricsOnCoverEnabled = settingsManager.isLyricsOnCoverEnabled
+                physicalCoverStyle = settingsManager.physicalCoverStyle
+                jewelCaseGyroEnabled = settingsManager.jewelCaseGyroEnabled
+                vinylScrubEnabled = settingsManager.vinylScrubEnabled
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+
+    val cassetteLabelFont = settingsManager.resolveFontFamily()
+    val isInteractiveVinylScrubbing =
+        physicalCoverStyle == SettingsManager.PHYSICAL_COVER_VINYL && vinylScrubEnabled
 
     val isCinematic = settingsManager.isCinematicPlayerEnabled
 
@@ -898,11 +907,9 @@ fun FullPlayer(
     var showCustomRepeatDialog by remember { mutableStateOf(false) }
     var showArtistOrAlbumSheet by remember { mutableStateOf(false) }
 
-
     val density = LocalDensity.current
     val peekHeightPx = with(density) { sheetPeekHeight.toPx() }
     val fullHeightPx = with(density) { sheetFullHeight.toPx() }
-
 
     val infiniteTransition = rememberInfiniteTransition(label = "CoverAnimation")
     val scale by infiniteTransition.animateFloat(
@@ -1188,126 +1195,126 @@ fun FullPlayer(
                     .graphicsLayer { alpha = bgAlpha }
             ) {
                 val cinematicTransform: @Composable (Modifier) -> Modifier = { mod ->
-                mod.clipToBounds().graphicsLayer {
-                    val dim = size.width.coerceAtMost(size.height)
-                    translationX = orbitX * dim
-                    translationY = orbitY * dim
-                    scaleX = scale
-                    scaleY = scale
-                }
-            }
-
-            Crossfade(
-                targetState = song.toArtwork(),
-                animationSpec = tween(400, easing = FastOutSlowInEasing),
-                label = "CinematicArtCrossfade"
-            ) { targetSong ->
-                val request = remember(targetSong.id, targetSong.coverUrl) {
-                    ImageRequest.Builder(context)
-                        .data(targetSong.coverUrl ?: targetSong.uri)
-                        .crossfade(true)
-                        .fallback(R.drawable.ic_artwork_fallback)
-                        .error(R.drawable.ic_artwork_fallback)
-                        .build()
-                }
-                AsyncImage(
-                    model = request,
-                    contentDescription = null,
-                    modifier = cinematicTransform(Modifier.fillMaxSize()),
-                    contentScale = ContentScale.Crop
-                )
-            }
-
-            if (hasBlurBackground) {
-                val blurGradientBrush = if (isLandscape) {
-                    Brush.horizontalGradient(
-                        0.00f to Color.Transparent,
-                        0.35f to Color.Transparent,
-                        0.45f to Color.Black.copy(alpha = 0.3f),
-                        0.55f to Color.Black.copy(alpha = 0.6f),
-                        0.70f to Color.Black.copy(alpha = 0.85f),
-                        1.00f to Color.Black.copy(alpha = 0.95f)
-                    )
-                } else {
-                    Brush.verticalGradient(
-                        0.00f to Color.Transparent,
-                        0.35f to Color.Transparent,
-                        0.45f to Color.Black.copy(alpha = 0.3f),
-                        0.55f to Color.Black.copy(alpha = 0.6f),
-                        0.70f to Color.Black.copy(alpha = 0.85f),
-                        1.00f to Color.Black.copy(alpha = 0.95f)
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                        .drawWithContent {
-                            drawContent()
-                            drawRect(brush = blurGradientBrush, blendMode = BlendMode.DstIn)
-                        }
-                ) {
-                    Crossfade(
-                        targetState = song.toArtwork(),
-                        animationSpec = tween(400, easing = LinearOutSlowInEasing),
-                        label = "CinematicBlurCrossfade"
-                    ) { targetSong ->
-                        val request = remember(targetSong.id, targetSong.coverUrl) {
-                            ImageRequest.Builder(context)
-                                .data(targetSong.coverUrl ?: targetSong.uri)
-                                .crossfade(true)
-                                .fallback(R.drawable.ic_artwork_fallback)
-                                .error(R.drawable.ic_artwork_fallback)
-                                .build()
-                        }
-                        AsyncImage(
-                            model = request,
-                            contentDescription = null,
-                            modifier = cinematicTransform(
-                                Modifier
-                                    .fillMaxSize()
-                                    .blur(80.dp)
-                            ),
-                            contentScale = ContentScale.Crop
-                        )
+                    mod.clipToBounds().graphicsLayer {
+                        val dim = size.width.coerceAtMost(size.height)
+                        translationX = orbitX * dim
+                        translationY = orbitY * dim
+                        scaleX = scale
+                        scaleY = scale
                     }
                 }
-            } else {
-                val surf = MaterialTheme.colorScheme.surface
-                val mAlpha = if (isDarkTheme) 0.6f else 0.3f
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            if (isLandscape) {
-                                Brush.horizontalGradient(
-                                    0.00f to Color.Transparent,
-                                    0.30f to Color.Transparent,
-                                    0.45f to surf.copy(alpha = mAlpha * 0.3f),
-                                    0.50f to surf.copy(alpha = mAlpha * 0.8f),
-                                    0.55f to surf,
-                                    1.00f to surf
-                                )
-                            } else {
-                                Brush.verticalGradient(
-                                    0.00f to Color.Transparent,
-                                    0.10f to Color.Transparent,
-                                    0.25f to surf.copy(alpha = mAlpha * 0.2f),
-                                    0.35f to surf.copy(alpha = mAlpha * 0.5f),
-                                    0.42f to surf.copy(alpha = mAlpha * 0.85f),
-                                    0.48f to surf.copy(alpha = mAlpha + (1f - mAlpha) * 0.4f),
-                                    0.52f to surf.copy(alpha = mAlpha + (1f - mAlpha) * 0.75f),
-                                    0.56f to surf.copy(alpha = mAlpha + (1f - mAlpha) * 0.9f),
-                                    0.60f to surf,
-                                    1.00f to surf
-                                )
-                            }
+
+                Crossfade(
+                    targetState = song.toArtwork(),
+                    animationSpec = tween(400, easing = FastOutSlowInEasing),
+                    label = "CinematicArtCrossfade"
+                ) { targetSong ->
+                    val request = remember(targetSong.id, targetSong.coverUrl) {
+                        ImageRequest.Builder(context)
+                            .data(targetSong.coverUrl ?: targetSong.uri)
+                            .crossfade(true)
+                            .fallback(R.drawable.ic_artwork_fallback)
+                            .error(R.drawable.ic_artwork_fallback)
+                            .build()
+                    }
+                    AsyncImage(
+                        model = request,
+                        contentDescription = null,
+                        modifier = cinematicTransform(Modifier.fillMaxSize()),
+                        contentScale = ContentScale.Crop
+                    )
+                }
+
+                if (hasBlurBackground) {
+                    val blurGradientBrush = if (isLandscape) {
+                        Brush.horizontalGradient(
+                            0.00f to Color.Transparent,
+                            0.35f to Color.Transparent,
+                            0.45f to Color.Black.copy(alpha = 0.3f),
+                            0.55f to Color.Black.copy(alpha = 0.6f),
+                            0.70f to Color.Black.copy(alpha = 0.85f),
+                            1.00f to Color.Black.copy(alpha = 0.95f)
                         )
-                )
+                    } else {
+                        Brush.verticalGradient(
+                            0.00f to Color.Transparent,
+                            0.35f to Color.Transparent,
+                            0.45f to Color.Black.copy(alpha = 0.3f),
+                            0.55f to Color.Black.copy(alpha = 0.6f),
+                            0.70f to Color.Black.copy(alpha = 0.85f),
+                            1.00f to Color.Black.copy(alpha = 0.95f)
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                            .drawWithContent {
+                                drawContent()
+                                drawRect(brush = blurGradientBrush, blendMode = BlendMode.DstIn)
+                            }
+                    ) {
+                        Crossfade(
+                            targetState = song.toArtwork(),
+                            animationSpec = tween(400, easing = LinearOutSlowInEasing),
+                            label = "CinematicBlurCrossfade"
+                        ) { targetSong ->
+                            val request = remember(targetSong.id, targetSong.coverUrl) {
+                                ImageRequest.Builder(context)
+                                    .data(targetSong.coverUrl ?: targetSong.uri)
+                                    .crossfade(true)
+                                    .fallback(R.drawable.ic_artwork_fallback)
+                                    .error(R.drawable.ic_artwork_fallback)
+                                    .build()
+                            }
+                            AsyncImage(
+                                model = request,
+                                contentDescription = null,
+                                modifier = cinematicTransform(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .blur(80.dp)
+                                ),
+                                contentScale = ContentScale.Crop
+                            )
+                        }
+                    }
+                } else {
+                    val surf = MaterialTheme.colorScheme.surface
+                    val mAlpha = if (isDarkTheme) 0.6f else 0.3f
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                if (isLandscape) {
+                                    Brush.horizontalGradient(
+                                        0.00f to Color.Transparent,
+                                        0.30f to Color.Transparent,
+                                        0.45f to surf.copy(alpha = mAlpha * 0.3f),
+                                        0.50f to surf.copy(alpha = mAlpha * 0.8f),
+                                        0.55f to surf,
+                                        1.00f to surf
+                                    )
+                                } else {
+                                    Brush.verticalGradient(
+                                        0.00f to Color.Transparent,
+                                        0.10f to Color.Transparent,
+                                        0.25f to surf.copy(alpha = mAlpha * 0.2f),
+                                        0.35f to surf.copy(alpha = mAlpha * 0.5f),
+                                        0.42f to surf.copy(alpha = mAlpha * 0.85f),
+                                        0.48f to surf.copy(alpha = mAlpha + (1f - mAlpha) * 0.4f),
+                                        0.52f to surf.copy(alpha = mAlpha + (1f - mAlpha) * 0.75f),
+                                        0.56f to surf.copy(alpha = mAlpha + (1f - mAlpha) * 0.9f),
+                                        0.60f to surf,
+                                        1.00f to surf
+                                    )
+                                }
+                            )
+                    )
+                }
             }
         }
-    }
 
         val dynamicPrimaryColor = if (useCustomControlsColor && controlsColorPalette != 0) {
             when (controlsColorPalette) {
@@ -1663,10 +1670,15 @@ fun FullPlayer(
                             }
                         }
                     } else {
-                        val baseRadiusPx = when (coverShape) {
-                            1 -> 0f
-                            2 -> activeFullBounds.width / 2f
-                            else -> with(density) { (if (isFloatingWindow) 18.dp else 28.dp).toPx() }
+                        val baseRadiusPx = when (physicalCoverStyle) {
+                            SettingsManager.PHYSICAL_COVER_VINYL -> activeFullBounds.width / 2f
+                            SettingsManager.PHYSICAL_COVER_JEWEL_CASE -> with(density) { 10.dp.toPx() }
+                            SettingsManager.PHYSICAL_COVER_CASSETTE -> with(density) { 16.dp.toPx() }
+                            else -> when (coverShape) {
+                                1 -> 0f
+                                2 -> activeFullBounds.width / 2f
+                                else -> with(density) { (if (isFloatingWindow) 18.dp else 28.dp).toPx() }
+                            }
                         }
                         val currentRadiusPx = if (isExpandingOrCollapsing) {
                             lerp(activeFullBounds.width / 2f, baseRadiusPx, expansionFraction)
@@ -1723,10 +1735,27 @@ fun FullPlayer(
                                             val spreadPx = maxSpreadPx * glowProgress
                                             if (spreadPx <= 0.5f) return@Canvas
 
-                                            val baseRadius = when (coverShape) {
-                                                1 -> 0f
-                                                2 -> size.minDimension / 2f
-                                                else -> (if (isFloatingWindow) 18.dp else 28.dp).toPx()
+                                            val glowOrigin = if (physicalCoverStyle == SettingsManager.PHYSICAL_COVER_CASSETTE) {
+                                                val cassetteH = size.width / 1.56f
+                                                Offset(0f, (size.height - cassetteH) / 2f)
+                                            } else {
+                                                Offset.Zero
+                                            }
+                                            val glowSize = if (physicalCoverStyle == SettingsManager.PHYSICAL_COVER_CASSETTE) {
+                                                Size(size.width, size.width / 1.56f)
+                                            } else {
+                                                size
+                                            }
+
+                                            val baseRadius = when (physicalCoverStyle) {
+                                                SettingsManager.PHYSICAL_COVER_VINYL -> glowSize.minDimension / 2f
+                                                SettingsManager.PHYSICAL_COVER_JEWEL_CASE -> 10.dp.toPx()
+                                                SettingsManager.PHYSICAL_COVER_CASSETTE -> 16.dp.toPx()
+                                                else -> when (coverShape) {
+                                                    1 -> 0f
+                                                    2 -> glowSize.minDimension / 2f
+                                                    else -> (if (isFloatingWindow) 18.dp else 28.dp).toPx()
+                                                }
                                             }
 
                                             val maxAlpha = 0.85f * glowProgress
@@ -1734,8 +1763,8 @@ fun FullPlayer(
                                             // Base sólida justo detrás del borde de la carátula para evitar fisuras subpíxel
                                             drawRoundRect(
                                                 color = favoriteGlowColor.copy(alpha = maxAlpha),
-                                                topLeft = Offset.Zero,
-                                                size = size,
+                                                topLeft = glowOrigin,
+                                                size = glowSize,
                                                 cornerRadius = CornerRadius(baseRadius, baseRadius)
                                             )
 
@@ -1754,8 +1783,8 @@ fun FullPlayer(
                                                     val cornerRadius = if (baseRadius > 0f) baseRadius + d else 0f
                                                     drawRoundRect(
                                                         color = favoriteGlowColor.copy(alpha = alpha),
-                                                        topLeft = Offset(-d, -d),
-                                                        size = Size(size.width + 2 * d, size.height + 2 * d),
+                                                        topLeft = Offset(glowOrigin.x - d, glowOrigin.y - d),
+                                                        size = Size(glowSize.width + 2 * d, glowSize.height + 2 * d),
                                                         cornerRadius = CornerRadius(cornerRadius, cornerRadius),
                                                         style = Stroke(width = strokeWidth)
                                                     )
@@ -1784,34 +1813,112 @@ fun FullPlayer(
                                                 modifier = Modifier.fillMaxSize()
                                             )
                                         } else {
-                                            Crossfade(
-                                                targetState = song.toArtwork(),
-                                                animationSpec = tween(durationMillis = 300, easing = LinearOutSlowInEasing),
-                                                label = "FullPlayerCoverCrossfade"
-                                            ) { targetSong ->
-                                                if (coverShape == 2 && coverVinylEffect) {
-                                                    VinylRecordAsyncCover(
-                                                        model = targetSong.coverUrl ?: targetSong.uri,
-                                                        rotation = if (coverSpin && isPlaying) spinRotation else 0f,
+                                            when (physicalCoverStyle) {
+                                                SettingsManager.PHYSICAL_COVER_VINYL -> {
+                                                    InteractiveVinylCover(
+                                                        isPlaying = isPlaying,
+                                                        progress = progress,
+                                                        durationMs = song.duration,
+                                                        onScrubProgress = onProgressChange,
+                                                        spinEnabled = coverSpin,
+                                                        scrubEnabled = vinylScrubEnabled && expansionFraction >= 0.95f,
+                                                        showTonearm = !isFloatingWindow,
                                                         modifier = Modifier.fillMaxSize()
-                                                    )
-                                                } else {
-                                                    Surface(
-                                                        shape = activeShape,
-                                                        modifier = Modifier
-                                                            .fillMaxSize()
-                                                            .rotate(if (coverShape == 2 && coverSpin && isPlaying) spinRotation else 0f),
-                                                        color = MaterialTheme.colorScheme.secondaryContainer,
-                                                        tonalElevation = if (isExpandingOrCollapsing) 4.dp else 8.dp,
-                                                        shadowElevation = if (isExpandingOrCollapsing) 0.dp else 6.dp
                                                     ) {
-                                                        SongCoverImage(
-                                                            coverUrl = targetSong.coverUrl ?: targetSong.uri,
-                                                            contentDescription = null,
-                                                            modifier = Modifier.fillMaxSize(),
-                                                            shape = activeShape,
-                                                            iconScale = 0.68f
-                                                        )
+                                                        Crossfade(
+                                                            targetState = song.toArtwork(),
+                                                            animationSpec = tween(durationMillis = 300, easing = LinearOutSlowInEasing),
+                                                            label = "VinylLabelCrossfade"
+                                                        ) { targetSong ->
+                                                            SongCoverImage(
+                                                                coverUrl = targetSong.coverUrl ?: targetSong.uri,
+                                                                contentDescription = null,
+                                                                modifier = Modifier.fillMaxSize(),
+                                                                shape = CircleShape,
+                                                                iconScale = 0.65f
+                                                            )
+                                                        }
+                                                    }
+                                                }
+
+                                                SettingsManager.PHYSICAL_COVER_JEWEL_CASE -> {
+                                                    JewelCaseCover(
+                                                        gyroEnabled = jewelCaseGyroEnabled && expansionFraction >= 0.95f,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    ) {
+                                                        Crossfade(
+                                                            targetState = song.toArtwork(),
+                                                            animationSpec = tween(durationMillis = 300, easing = LinearOutSlowInEasing),
+                                                            label = "JewelCaseCrossfade"
+                                                        ) { targetSong ->
+                                                            SongCoverImage(
+                                                                coverUrl = targetSong.coverUrl ?: targetSong.uri,
+                                                                contentDescription = null,
+                                                                modifier = Modifier.fillMaxSize(),
+                                                                shape = RoundedCornerShape(0.dp),
+                                                                iconScale = 0.68f
+                                                            )
+                                                        }
+                                                    }
+                                                }
+
+                                                SettingsManager.PHYSICAL_COVER_CASSETTE -> {
+                                                    RetroCassetteCover(
+                                                        title = song.title,
+                                                        artist = song.artist,
+                                                        progress = progress,
+                                                        durationMs = song.duration,
+                                                        labelFontFamily = cassetteLabelFont,
+                                                        accentColor = dynamicPrimaryColor,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    ) {
+                                                        Crossfade(
+                                                            targetState = song.toArtwork(),
+                                                            animationSpec = tween(durationMillis = 300, easing = LinearOutSlowInEasing),
+                                                            label = "CassetteArtCrossfade"
+                                                        ) { targetSong ->
+                                                            SongCoverImage(
+                                                                coverUrl = targetSong.coverUrl ?: targetSong.uri,
+                                                                contentDescription = null,
+                                                                modifier = Modifier.fillMaxSize(),
+                                                                shape = RoundedCornerShape(4.dp),
+                                                                iconScale = 0.65f
+                                                            )
+                                                        }
+                                                    }
+                                                }
+
+                                                else -> {
+                                                    Crossfade(
+                                                        targetState = song.toArtwork(),
+                                                        animationSpec = tween(durationMillis = 300, easing = LinearOutSlowInEasing),
+                                                        label = "FullPlayerCoverCrossfade"
+                                                    ) { targetSong ->
+                                                        if (coverShape == 2 && coverVinylEffect) {
+                                                            VinylRecordAsyncCover(
+                                                                model = targetSong.coverUrl ?: targetSong.uri,
+                                                                rotation = if (coverSpin && isPlaying) spinRotation else 0f,
+                                                                modifier = Modifier.fillMaxSize()
+                                                            )
+                                                        } else {
+                                                            Surface(
+                                                                shape = activeShape,
+                                                                modifier = Modifier
+                                                                    .fillMaxSize()
+                                                                    .rotate(if (coverShape == 2 && coverSpin && isPlaying) spinRotation else 0f),
+                                                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                                                tonalElevation = if (isExpandingOrCollapsing) 4.dp else 8.dp,
+                                                                shadowElevation = if (isExpandingOrCollapsing) 0.dp else 6.dp
+                                                            ) {
+                                                                SongCoverImage(
+                                                                    coverUrl = targetSong.coverUrl ?: targetSong.uri,
+                                                                    contentDescription = null,
+                                                                    modifier = Modifier.fillMaxSize(),
+                                                                    shape = activeShape,
+                                                                    iconScale = 0.68f
+                                                                )
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }
@@ -1836,7 +1943,7 @@ fun FullPlayer(
                             .size(maxCoverDim)
                             .scale(if (isCoverLyricsActive) 1f else coverScale)
                             .songSwipeGestures(
-                                enabled = isGesturesEnabled && expansionFraction >= 0.95f && !isCoverLyricsActive,
+                                enabled = isGesturesEnabled && expansionFraction >= 0.95f && !isCoverLyricsActive && !isInteractiveVinylScrubbing,
                                 onNext = handleNext,
                                 onPrevious = handlePrevious
                             )
@@ -1849,7 +1956,7 @@ fun FullPlayer(
                             .aspectRatio(1f, matchHeightConstraintsFirst = true)
                             .scale(if (isCoverLyricsActive) 1f else coverScale)
                             .songSwipeGestures(
-                                enabled = isGesturesEnabled && expansionFraction >= 0.95f && !isCoverLyricsActive,
+                                enabled = isGesturesEnabled && expansionFraction >= 0.95f && !isCoverLyricsActive && !isInteractiveVinylScrubbing,
                                 onNext = handleNext,
                                 onPrevious = handlePrevious
                             )
@@ -1859,7 +1966,7 @@ fun FullPlayer(
                             .aspectRatio(1f)
                             .scale(if (isCoverLyricsActive) 1f else coverScale)
                             .songSwipeGestures(
-                                enabled = isGesturesEnabled && expansionFraction >= 0.95f && !isCoverLyricsActive,
+                                enabled = isGesturesEnabled && expansionFraction >= 0.95f && !isCoverLyricsActive && !isInteractiveVinylScrubbing,
                                 onNext = handleNext,
                                 onPrevious = handlePrevious
                             )
@@ -3187,78 +3294,78 @@ fun MiniPlayerMinimized(
                 .scale(coverScale)
                 .shadow(6.dp, CircleShape)
         ) {
-        Box(contentAlignment = Alignment.Center) {
-            if (hasBlurBackground) {
-                Crossfade(
-                    targetState = song.toArtwork(),
-                    animationSpec = tween(durationMillis = 350, easing = LinearOutSlowInEasing),
-                    label = "MiniCoverBlurCrossfade"
-                ) { targetSong ->
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .blur(25.dp)
-                                .alpha(if (isDarkTheme) 0.2f else 0.35f)
-                        ) {
-                            val miniCtx = LocalContext.current
-                            val blurRequest = remember(targetSong.id, miniCtx) {
-                                ImageRequest.Builder(miniCtx)
-                                    .data(targetSong.coverUrl ?: targetSong.uri)
-                                    .size(150, 150)
-                                    .build()
-                            }
-                            AsyncImage(
-                                model = blurRequest,
-                                contentDescription = null,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
-                            )
-                        }
-                        if (!isDarkTheme) {
+            Box(contentAlignment = Alignment.Center) {
+                if (hasBlurBackground) {
+                    Crossfade(
+                        targetState = song.toArtwork(),
+                        animationSpec = tween(durationMillis = 350, easing = LinearOutSlowInEasing),
+                        label = "MiniCoverBlurCrossfade"
+                    ) { targetSong ->
+                        Box(modifier = Modifier.fillMaxSize()) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .background(Color.Black.copy(alpha = 0.28f))
-                            )
+                                    .blur(25.dp)
+                                    .alpha(if (isDarkTheme) 0.2f else 0.35f)
+                            ) {
+                                val miniCtx = LocalContext.current
+                                val blurRequest = remember(targetSong.id, miniCtx) {
+                                    ImageRequest.Builder(miniCtx)
+                                        .data(targetSong.coverUrl ?: targetSong.uri)
+                                        .size(150, 150)
+                                        .build()
+                                }
+                                AsyncImage(
+                                    model = blurRequest,
+                                    contentDescription = null,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                            }
+                            if (!isDarkTheme) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color.Black.copy(alpha = 0.28f))
+                                )
+                            }
                         }
                     }
                 }
-            }
-            Crossfade(
-                targetState = song.toArtwork(),
-                animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
-                label = "MiniPlayerCoverCrossfade"
-            ) { targetSong ->
-                val isVinylActive = coverShape == 2 && coverVinylEffect
-                val isSpinActive = coverShape == 2 && coverSpin && isPlaying
-                if (isVinylActive) {
-                    VinylRecordAsyncCover(
-                        model = targetSong.coverUrl ?: targetSong.uri,
-                        rotation = if (isSpinActive) spinRotation else 0f,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    val activeShape = CircleShape
-                    Surface(
-                        shape = activeShape,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .rotate(if (isSpinActive) spinRotation else 0f),
-                        color = MaterialTheme.colorScheme.secondaryContainer
-                    ) {
-                        SongCoverImage(
-                            coverUrl = targetSong.coverUrl ?: targetSong.uri,
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize(),
-                            shape = activeShape,
-                            iconScale = 0.68f
+                Crossfade(
+                    targetState = song.toArtwork(),
+                    animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
+                    label = "MiniPlayerCoverCrossfade"
+                ) { targetSong ->
+                    val isVinylActive = coverShape == 2 && coverVinylEffect
+                    val isSpinActive = coverShape == 2 && coverSpin && isPlaying
+                    if (isVinylActive) {
+                        VinylRecordAsyncCover(
+                            model = targetSong.coverUrl ?: targetSong.uri,
+                            rotation = if (isSpinActive) spinRotation else 0f,
+                            modifier = Modifier.fillMaxSize()
                         )
+                    } else {
+                        val activeShape = CircleShape
+                        Surface(
+                            shape = activeShape,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .rotate(if (isSpinActive) spinRotation else 0f),
+                            color = MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            SongCoverImage(
+                                coverUrl = targetSong.coverUrl ?: targetSong.uri,
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize(),
+                                shape = activeShape,
+                                iconScale = 0.68f
+                            )
+                        }
                     }
                 }
             }
         }
-    }
     }
 }
 
@@ -3601,5 +3708,3 @@ private fun PlayerOptionPill(
         }
     }
 }
-
-
