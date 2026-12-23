@@ -14,8 +14,22 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -34,6 +48,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
@@ -58,6 +73,7 @@ import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -104,8 +120,66 @@ fun WrappedScreen(
     var refreshTrigger by remember { mutableIntStateOf(0) }
     var summary by remember { mutableStateOf<WrappedSummary?>(null) }
     var isSharing by remember { mutableStateOf(false) }
+    var showMenu by remember { mutableStateOf(false) }
+    var showResetDialog by remember { mutableStateOf(false) }
 
     val pagerState = rememberPagerState(pageCount = { 6 })
+
+    // Launcher para EXPORTAR JSON
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val json = ListeningTracker.exportToJson(context)
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(json.toByteArray(Charsets.UTF_8))
+                        }
+                        true
+                    }.getOrDefault(false)
+                }
+                Toast.makeText(
+                    context,
+                    if (ok) "Backup de Wrapped exportado con éxito" else "Error al exportar los datos",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
+    // Launcher para IMPORTAR JSON
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val importedCount = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val json = context.contentResolver.openInputStream(uri)
+                            ?.bufferedReader(Charsets.UTF_8)
+                            ?.use { it.readText() } ?: ""
+                        ListeningTracker.importFromJson(context, json)
+                    }.getOrDefault(-1)
+                }
+                if (importedCount >= 0) {
+                    refreshTrigger++
+                    Toast.makeText(
+                        context,
+                        "Se importaron $importedCount registros nuevos",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    Toast.makeText(
+                        context,
+                        "Archivo inválido o corrupto",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+    }
 
     LaunchedEffect(selectedRange, refreshTrigger) {
         val sinceMs = selectedRange.millisBack?.let { System.currentTimeMillis() - it } ?: 0L
@@ -118,6 +192,53 @@ fun WrappedScreen(
     val bgBrush = Brush.verticalGradient(SlideGradients[currentPage])
     val accent = SlideAccents[currentPage]
 
+    // Pulso suave del fondo
+    val infiniteTransition = rememberInfiniteTransition(label = "bgGlow")
+    val glowScale by infiniteTransition.animateFloat(
+        initialValue = 0.92f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(3500, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "glowScale"
+    )
+
+    if (showResetDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetDialog = false },
+            containerColor = Color(0xFF181526),
+            titleContentColor = Color.White,
+            textContentColor = Color.White.copy(alpha = 0.8f),
+            title = { Text("Restablecer Wrapped a 0", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("Se borrará todo tu historial de reproducciones de Wrapped. Si querés conservarlo, exportalo antes.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showResetDialog = false
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                ListeningTracker.clearAll(context)
+                            }
+                            refreshTrigger++
+                            pagerState.scrollToPage(0)
+                            Toast.makeText(context, "Datos restablecidos a 0", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                ) {
+                    Text("Borrar todo", color = Color(0xFFFF6B6B), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetDialog = false }) {
+                    Text("Cancelar", color = Color.White)
+                }
+            }
+        )
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -125,24 +246,24 @@ fun WrappedScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // Brillo decorativo de fondo
+        // Brillos decorativos animados de fondo
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(accent.copy(alpha = 0.22f), Color.Transparent),
+                    colors = listOf(accent.copy(alpha = 0.24f), Color.Transparent),
                     center = Offset(size.width * 0.85f, size.height * 0.18f),
-                    radius = size.width * 0.7f
+                    radius = size.width * 0.72f * glowScale
                 ),
-                radius = size.width * 0.7f,
+                radius = size.width * 0.72f * glowScale,
                 center = Offset(size.width * 0.85f, size.height * 0.18f)
             )
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(accent.copy(alpha = 0.15f), Color.Transparent),
+                    colors = listOf(accent.copy(alpha = 0.16f), Color.Transparent),
                     center = Offset(size.width * 0.15f, size.height * 0.82f),
-                    radius = size.width * 0.65f
+                    radius = size.width * 0.65f * (2f - glowScale)
                 ),
-                radius = size.width * 0.65f,
+                radius = size.width * 0.65f * (2f - glowScale),
                 center = Offset(size.width * 0.15f, size.height * 0.82f)
             )
         }
@@ -172,7 +293,7 @@ fun WrappedScreen(
                 }
             }
 
-            // Header con logo Lune + fecha actualización + botones
+            // Header con logo Lune + fecha actualización + botones + menú backup/reset
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -209,6 +330,43 @@ fun WrappedScreen(
                             contentDescription = "Actualizar Wrapped",
                             tint = Color.White
                         )
+                    }
+                    Box {
+                        IconButton(onClick = { showMenu = true }) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = "Opciones de datos",
+                                tint = Color.White
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showMenu,
+                            onDismissRequest = { showMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Exportar datos (.json)") },
+                                onClick = {
+                                    showMenu = false
+                                    val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
+                                    exportLauncher.launch("lune_wrapped_backup_$stamp.json")
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Importar datos (.json)") },
+                                onClick = {
+                                    showMenu = false
+                                    importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                }
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("Restablecer a 0", color = Color(0xFFE53935)) },
+                                onClick = {
+                                    showMenu = false
+                                    showResetDialog = true
+                                }
+                            )
+                        }
                     }
                     IconButton(onClick = onDismiss) {
                         Icon(
@@ -276,16 +434,18 @@ fun WrappedScreen(
                             .weight(1f)
                             .fillMaxWidth()
                     ) { page ->
+                        val isVisible = pagerState.currentPage == page
                         when (page) {
-                            0 -> IntroMinutesSlide(data, selectedRange.label, SlideAccents[0])
-                            1 -> TopArtistsSlide(data, SlideAccents[1])
-                            2 -> TopSongsSlide(data, SlideAccents[2])
-                            3 -> AlbumsAndGenresSlide(data, SlideAccents[3])
-                            4 -> HourlyRhythmSlide(data, SlideAccents[4])
+                            0 -> IntroMinutesSlide(data, selectedRange.label, SlideAccents[0], isVisible)
+                            1 -> TopArtistsSlide(data, SlideAccents[1], isVisible)
+                            2 -> TopSongsSlide(data, SlideAccents[2], isVisible)
+                            3 -> AlbumsAndGenresSlide(data, SlideAccents[3], isVisible)
+                            4 -> HourlyRhythmSlide(data, SlideAccents[4], isVisible)
                             5 -> ShareCardSlide(
                                 data = data,
                                 rangeLabel = selectedRange.label,
                                 accent = SlideAccents[5],
+                                isVisible = isVisible,
                                 isSharing = isSharing,
                                 onShareClick = {
                                     if (!isSharing) {
@@ -366,22 +526,70 @@ fun WrappedScreen(
 }
 
 // -----------------------------------------------------------------------------
+// HELPER DE ANIMACIÓN ESCALONADA (STAGGERED)
+// -----------------------------------------------------------------------------
+@Composable
+private fun StaggeredEntrance(
+    visible: Boolean,
+    delayMs: Int,
+    scaleEffect: Boolean = false,
+    content: @Composable () -> Unit
+) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(visible) {
+        if (visible) {
+            delay(delayMs.toLong())
+            shown = true
+        } else {
+            shown = false
+        }
+    }
+    AnimatedVisibility(
+        visible = shown,
+        enter = fadeIn(tween(420)) +
+            slideInVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessLow
+                ),
+                initialOffsetY = { it / 2 }
+            ) +
+            if (scaleEffect) {
+                scaleIn(
+                    initialScale = 0.82f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessLow
+                    )
+                )
+            } else {
+                fadeIn(tween(1))
+            }
+    ) {
+        content()
+    }
+}
+
+// -----------------------------------------------------------------------------
 // SLIDE 1: PRESENTACIÓN + MINUTOS ESCUCHADOS
 // -----------------------------------------------------------------------------
 @Composable
 private fun IntroMinutesSlide(
     data: WrappedSummary,
     rangeLabel: String,
-    accent: Color
+    accent: Color,
+    isVisible: Boolean
 ) {
     val targetMinutes = (data.totalMs / 60_000L).toInt().coerceAtLeast(1)
-    var startAnim by remember(data.totalMs) { mutableStateOf(false) }
-    LaunchedEffect(data.totalMs) { startAnim = true }
-
     val animatedMinutes by animateIntAsState(
-        targetValue = if (startAnim) targetMinutes else 0,
-        animationSpec = tween(durationMillis = 900),
+        targetValue = if (isVisible) targetMinutes else 0,
+        animationSpec = tween(durationMillis = 1000, easing = FastOutSlowInEasing),
         label = "minutesAnim"
+    )
+    val animatedPlays by animateIntAsState(
+        targetValue = if (isVisible) data.totalPlays else 0,
+        animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+        label = "playsAnim"
     )
 
     Column(
@@ -391,75 +599,81 @@ private fun IntroMinutesSlide(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            text = "LO QUE MÁS ESCUCHASTE",
-            color = accent,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 3.sp
-        )
+        StaggeredEntrance(visible = isVisible, delayMs = 60) {
+            Text(
+                text = "LO QUE MÁS ESCUCHASTE",
+                color = accent,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 3.sp
+            )
+        }
         Spacer(Modifier.height(14.dp))
-        Text(
-            text = "Tu música en $rangeLabel\nno se detuvo.",
-            color = Color.White,
-            fontSize = 26.sp,
-            fontFamily = FontFamily.Serif,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-            lineHeight = 32.sp
-        )
+        StaggeredEntrance(visible = isVisible, delayMs = 160) {
+            Text(
+                text = "Tu música en $rangeLabel\nno se detuvo.",
+                color = Color.White,
+                fontSize = 26.sp,
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                lineHeight = 32.sp
+            )
+        }
         Spacer(Modifier.height(32.dp))
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
-                .background(Color.White.copy(alpha = 0.08f))
-                .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(28.dp))
-                .padding(vertical = 32.dp, horizontal = 20.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = "$animatedMinutes",
-                    color = accent,
-                    fontSize = 76.sp,
-                    fontFamily = FontFamily.Serif,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = (-2).sp
-                )
-                Text(
-                    text = if (targetMinutes == 1) "MINUTO ESCUCHADO" else "MINUTOS ESCUCHADOS",
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 2.5.sp
-                )
-                Spacer(Modifier.height(20.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    StatBadge("${data.totalPlays} reproducciones", accent)
-                    StatBadge("${data.uniqueTracks} temas", accent)
+        StaggeredEntrance(visible = isVisible, delayMs = 280, scaleEffect = true) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(28.dp))
+                    .padding(vertical = 32.dp, horizontal = 20.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "$animatedMinutes",
+                        color = accent,
+                        fontSize = 76.sp,
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = (-2).sp
+                    )
+                    Text(
+                        text = if (targetMinutes == 1) "MINUTO ESCUCHADO" else "MINUTOS ESCUCHADOS",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 2.5.sp
+                    )
+                    Spacer(Modifier.height(20.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        StatBadge("$animatedPlays reproducciones", accent)
+                        StatBadge("${data.uniqueTracks} temas", accent)
+                    }
                 }
             }
         }
 
         Spacer(Modifier.height(24.dp))
-        Text(
-            text = "Deslizá para ver tus artistas, álbumes, géneros y tu hora pico →",
-            color = Color.White.copy(alpha = 0.65f),
-            fontSize = 13.sp,
-            textAlign = TextAlign.Center
-        )
+        StaggeredEntrance(visible = isVisible, delayMs = 450) {
+            Text(
+                text = "Deslizá para ver tus podios, álbumes, géneros y tu hora pico →",
+                color = Color.White.copy(alpha = 0.65f),
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center
+            )
+        }
     }
 }
 
 // -----------------------------------------------------------------------------
-// SLIDE 2: TOP ARTISTAS CON PORTADAS
+// SLIDE 2: TOP ARTISTAS CON PORTADAS Y ANIMACIÓN DE PODIO
 // -----------------------------------------------------------------------------
 @Composable
-private fun TopArtistsSlide(data: WrappedSummary, accent: Color) {
+private fun TopArtistsSlide(data: WrappedSummary, accent: Color, isVisible: Boolean) {
     val top1 = data.topArtists.firstOrNull()
     Column(
         modifier = Modifier
@@ -468,64 +682,76 @@ private fun TopArtistsSlide(data: WrappedSummary, accent: Color) {
             .padding(horizontal = 20.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            text = "TU ARTISTA #1",
-            color = accent,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 3.sp
-        )
+        StaggeredEntrance(visible = isVisible, delayMs = 60) {
+            Text(
+                text = "TU ARTISTA #1",
+                color = accent,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 3.sp
+            )
+        }
         Spacer(Modifier.height(14.dp))
 
         if (top1 != null) {
-            CoverArtBox(
-                model = top1.coverModel,
-                fallbackLetter = top1.label.firstOrNull()?.uppercase() ?: "L",
-                size = 148.dp,
-                isCircle = true,
-                accent = accent
-            )
+            StaggeredEntrance(visible = isVisible, delayMs = 160, scaleEffect = true) {
+                CoverArtBox(
+                    model = top1.coverModel,
+                    fallbackLetter = top1.label.firstOrNull()?.uppercase() ?: "L",
+                    size = 148.dp,
+                    isCircle = true,
+                    accent = accent
+                )
+            }
             Spacer(Modifier.height(14.dp))
-            Text(
-                text = top1.label,
-                color = Color.White,
-                fontSize = 28.sp,
-                fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.Black,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "${(top1.totalMs / 60_000L).coerceAtLeast(1)} min  •  ${top1.plays} reproducciones",
-                color = accent,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+            StaggeredEntrance(visible = isVisible, delayMs = 260) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = top1.label,
+                        color = Color.White,
+                        fontSize = 28.sp,
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Black,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "${top1.plays} ${if (top1.plays == 1) "reproducción" else "reproducciones"}  •  ${(top1.totalMs / 60_000L).coerceAtLeast(1)} min",
+                        color = accent,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
         }
 
         if (data.topArtists.size > 1) {
             Spacer(Modifier.height(22.dp))
-            Text(
-                text = "TAMBIÉN SONARON FUERTE",
-                color = Color.White.copy(alpha = 0.7f),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 2.sp,
-                modifier = Modifier.align(Alignment.Start)
-            )
+            StaggeredEntrance(visible = isVisible, delayMs = 340) {
+                Text(
+                    text = "TAMBIÉN SONARON FUERTE",
+                    color = Color.White.copy(alpha = 0.7f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 2.sp,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             Spacer(Modifier.height(10.dp))
             data.topArtists.drop(1).forEachIndexed { i, artist ->
-                RankedItemCard(
-                    rank = i + 2,
-                    title = artist.label,
-                    subtitle = "${artist.plays} escuchas",
-                    minutes = (artist.totalMs / 60_000L).coerceAtLeast(1),
-                    coverModel = artist.coverModel,
-                    isCircle = true,
-                    accent = accent
-                )
+                StaggeredEntrance(visible = isVisible, delayMs = 400 + i * 90) {
+                    RankedItemCard(
+                        rank = i + 2,
+                        title = artist.label,
+                        subtitle = "${(artist.totalMs / 60_000L).coerceAtLeast(1)} min",
+                        rightText = "${artist.plays}x",
+                        coverModel = artist.coverModel,
+                        isCircle = true,
+                        accent = accent
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
             }
         }
@@ -533,10 +759,10 @@ private fun TopArtistsSlide(data: WrappedSummary, accent: Color) {
 }
 
 // -----------------------------------------------------------------------------
-// SLIDE 3: TOP CANCIONES CON PORTADAS
+// SLIDE 3: TOP CANCIONES (POR REPRODUCCIONES) CON ANIMACIÓN DE PODIO
 // -----------------------------------------------------------------------------
 @Composable
-private fun TopSongsSlide(data: WrappedSummary, accent: Color) {
+private fun TopSongsSlide(data: WrappedSummary, accent: Color, isVisible: Boolean) {
     val top1 = data.topSongs.firstOrNull()
     Column(
         modifier = Modifier
@@ -545,71 +771,83 @@ private fun TopSongsSlide(data: WrappedSummary, accent: Color) {
             .padding(horizontal = 20.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            text = "TU CANCIÓN EN LOOP",
-            color = accent,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 3.sp
-        )
+        StaggeredEntrance(visible = isVisible, delayMs = 60) {
+            Text(
+                text = "TU CANCIÓN EN LOOP",
+                color = accent,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 3.sp
+            )
+        }
         Spacer(Modifier.height(14.dp))
 
         if (top1 != null) {
-            CoverArtBox(
-                model = top1.coverModel,
-                fallbackLetter = top1.label.firstOrNull()?.uppercase() ?: "♫",
-                size = 144.dp,
-                isCircle = false,
-                accent = accent
-            )
+            StaggeredEntrance(visible = isVisible, delayMs = 160, scaleEffect = true) {
+                CoverArtBox(
+                    model = top1.coverModel,
+                    fallbackLetter = top1.label.firstOrNull()?.uppercase() ?: "♫",
+                    size = 144.dp,
+                    isCircle = false,
+                    accent = accent
+                )
+            }
             Spacer(Modifier.height(14.dp))
-            Text(
-                text = top1.label,
-                color = Color.White,
-                fontSize = 24.sp,
-                fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.Black,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = top1.subtitle,
-                color = Color.White.copy(alpha = 0.75f),
-                fontSize = 15.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "${(top1.totalMs / 60_000L).coerceAtLeast(1)} min  •  ${top1.plays} veces",
-                color = accent,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+            StaggeredEntrance(visible = isVisible, delayMs = 260) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = top1.label,
+                        color = Color.White,
+                        fontSize = 24.sp,
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Black,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = top1.subtitle,
+                        color = Color.White.copy(alpha = 0.75f),
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "${top1.plays} ${if (top1.plays == 1) "vez" else "veces"}  •  ${(top1.totalMs / 60_000L).coerceAtLeast(1)} min",
+                        color = accent,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
 
         if (data.topSongs.size > 1) {
             Spacer(Modifier.height(22.dp))
-            Text(
-                text = "TU TOP 5 CANCIONES",
-                color = Color.White.copy(alpha = 0.7f),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 2.sp,
-                modifier = Modifier.align(Alignment.Start)
-            )
+            StaggeredEntrance(visible = isVisible, delayMs = 340) {
+                Text(
+                    text = "TU TOP 5 CANCIONES",
+                    color = Color.White.copy(alpha = 0.7f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 2.sp,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             Spacer(Modifier.height(10.dp))
             data.topSongs.drop(1).forEachIndexed { i, song ->
-                RankedItemCard(
-                    rank = i + 2,
-                    title = song.label,
-                    subtitle = song.subtitle,
-                    minutes = (song.totalMs / 60_000L).coerceAtLeast(1),
-                    coverModel = song.coverModel,
-                    isCircle = false,
-                    accent = accent
-                )
+                StaggeredEntrance(visible = isVisible, delayMs = 400 + i * 90) {
+                    RankedItemCard(
+                        rank = i + 2,
+                        title = song.label,
+                        subtitle = song.subtitle,
+                        rightText = "${song.plays} ${if (song.plays == 1) "vez" else "veces"}",
+                        coverModel = song.coverModel,
+                        isCircle = false,
+                        accent = accent
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
             }
         }
@@ -617,32 +855,36 @@ private fun TopSongsSlide(data: WrappedSummary, accent: Color) {
 }
 
 // -----------------------------------------------------------------------------
-// SLIDE 4: ÁLBUMES ESCUCHADOS Y GÉNEROS
+// SLIDE 4: ÁLBUMES ESCUCHADOS Y GÉNEROS CON BARRAS ANIMADAS
 // -----------------------------------------------------------------------------
 @Composable
-private fun AlbumsAndGenresSlide(data: WrappedSummary, accent: Color) {
+private fun AlbumsAndGenresSlide(data: WrappedSummary, accent: Color, isVisible: Boolean) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 8.dp)
     ) {
-        Text(
-            text = "ÁLBUMES Y GÉNEROS",
-            color = accent,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 3.sp
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = "Los discos y estilos que definieron tu sonido",
-            color = Color.White,
-            fontSize = 22.sp,
-            fontFamily = FontFamily.Serif,
-            fontWeight = FontWeight.Bold,
-            lineHeight = 28.sp
-        )
+        StaggeredEntrance(visible = isVisible, delayMs = 50) {
+            Column {
+                Text(
+                    text = "ÁLBUMES Y GÉNEROS",
+                    color = accent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 3.sp
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Los discos y estilos que definieron tu sonido",
+                    color = Color.White,
+                    fontSize = 22.sp,
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = 28.sp
+                )
+            }
+        }
 
         Spacer(Modifier.height(18.dp))
         Text(
@@ -662,15 +904,17 @@ private fun AlbumsAndGenresSlide(data: WrappedSummary, accent: Color) {
             )
         } else {
             data.topAlbums.take(3).forEachIndexed { index, album ->
-                RankedItemCard(
-                    rank = index + 1,
-                    title = album.label,
-                    subtitle = album.subtitle,
-                    minutes = (album.totalMs / 60_000L).coerceAtLeast(1),
-                    coverModel = album.coverModel,
-                    isCircle = false,
-                    accent = accent
-                )
+                StaggeredEntrance(visible = isVisible, delayMs = 160 + index * 100) {
+                    RankedItemCard(
+                        rank = index + 1,
+                        title = album.label,
+                        subtitle = album.subtitle,
+                        rightText = "${album.plays}x",
+                        coverModel = album.coverModel,
+                        isCircle = false,
+                        accent = accent
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
             }
         }
@@ -692,10 +936,15 @@ private fun AlbumsAndGenresSlide(data: WrappedSummary, accent: Color) {
                 fontSize = 13.sp
             )
         } else {
-            val totalGenreMs = data.topGenres.sumOf { it.totalMs }.coerceAtLeast(1L)
-            data.topGenres.forEach { genre ->
-                val pct = ((genre.totalMs * 100f) / totalGenreMs).toInt().coerceIn(1, 100)
-                val fraction = (genre.totalMs.toFloat() / totalGenreMs.toFloat()).coerceIn(0.05f, 1f)
+            val totalGenrePlays = data.topGenres.sumOf { it.plays }.coerceAtLeast(1)
+            data.topGenres.forEachIndexed { idx, genre ->
+                val pct = ((genre.plays * 100f) / totalGenrePlays).toInt().coerceIn(1, 100)
+                val targetFraction = (genre.plays.toFloat() / totalGenrePlays.toFloat()).coerceIn(0.06f, 1f)
+                val animFraction by animateFloatAsState(
+                    targetValue = if (isVisible) targetFraction else 0f,
+                    animationSpec = tween(durationMillis = 700, delayMillis = 250 + idx * 90, easing = FastOutSlowInEasing),
+                    label = "genreBar_$idx"
+                )
                 Column(modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -708,7 +957,7 @@ private fun AlbumsAndGenresSlide(data: WrappedSummary, accent: Color) {
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "$pct%",
+                            text = "${genre.plays}x ($pct%)",
                             color = accent,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
@@ -724,7 +973,7 @@ private fun AlbumsAndGenresSlide(data: WrappedSummary, accent: Color) {
                     ) {
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth(fraction)
+                                .fillMaxWidth(animFraction)
                                 .fillMaxHeight()
                                 .clip(CircleShape)
                                 .background(accent)
@@ -737,10 +986,10 @@ private fun AlbumsAndGenresSlide(data: WrappedSummary, accent: Color) {
 }
 
 // -----------------------------------------------------------------------------
-// SLIDE 5: QUÉ ESCUCHASTE MÁS POR HORA
+// SLIDE 5: QUÉ ESCUCHASTE MÁS POR HORA CON BARRAS ANIMADAS
 // -----------------------------------------------------------------------------
 @Composable
-private fun HourlyRhythmSlide(data: WrappedSummary, accent: Color) {
+private fun HourlyRhythmSlide(data: WrappedSummary, accent: Color, isVisible: Boolean) {
     val hourly = if (data.hourlyMs.size == 24) data.hourlyMs else List(24) { 0L }
     val maxMs = hourly.maxOrNull()?.coerceAtLeast(1L) ?: 1L
     val peakHour = hourly.indices.maxByOrNull { hourly[it] } ?: 0
@@ -761,31 +1010,37 @@ private fun HourlyRhythmSlide(data: WrappedSummary, accent: Color) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            text = "TU RITMO POR HORA",
-            color = accent,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 3.sp
-        )
+        StaggeredEntrance(visible = isVisible, delayMs = 60) {
+            Text(
+                text = "TU RITMO POR HORA",
+                color = accent,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 3.sp
+            )
+        }
         Spacer(Modifier.height(10.dp))
-        Text(
-            text = persona,
-            color = Color.White,
-            fontSize = 30.sp,
-            fontFamily = FontFamily.Serif,
-            fontWeight = FontWeight.Black,
-            textAlign = TextAlign.Center
-        )
+        StaggeredEntrance(visible = isVisible, delayMs = 150) {
+            Text(
+                text = persona,
+                color = Color.White,
+                fontSize = 30.sp,
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Black,
+                textAlign = TextAlign.Center
+            )
+        }
         Spacer(Modifier.height(8.dp))
-        StatBadge(
-            text = "Hora pico: ${String.format(Locale.getDefault(), "%02d:00 - %02d:00 hs", peakHour, nextHour)}",
-            accent = accent
-        )
+        StaggeredEntrance(visible = isVisible, delayMs = 240, scaleEffect = true) {
+            StatBadge(
+                text = "Hora pico: ${String.format(Locale.getDefault(), "%02d:00 - %02d:00 hs", peakHour, nextHour)}",
+                accent = accent
+            )
+        }
 
         Spacer(Modifier.height(28.dp))
 
-        // Gráfico de 24 barras
+        // Gráfico de 24 barras animadas
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -803,16 +1058,25 @@ private fun HourlyRhythmSlide(data: WrappedSummary, accent: Color) {
                     verticalAlignment = Alignment.Bottom
                 ) {
                     hourly.forEachIndexed { hour, ms ->
-                        val ratio = (ms.toFloat() / maxMs.toFloat()).coerceIn(0.04f, 1f)
+                        val targetRatio = if (ms > 0L) (ms.toFloat() / maxMs.toFloat()).coerceIn(0.08f, 1f) else 0.04f
+                        val animRatio by animateFloatAsState(
+                            targetValue = if (isVisible) targetRatio else 0.02f,
+                            animationSpec = tween(
+                                durationMillis = 650,
+                                delayMillis = 120 + hour * 22,
+                                easing = FastOutSlowInEasing
+                            ),
+                            label = "hourBar_$hour"
+                        )
                         val isPeak = hour == peakHour && ms > 0L
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .fillMaxHeight(if (ms > 0L) ratio else 0.04f)
+                                .fillMaxHeight(animRatio)
                                 .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
                                 .background(
                                     if (isPeak) accent
-                                    else if (ms > 0L) accent.copy(alpha = 0.45f)
+                                    else if (ms > 0L) accent.copy(alpha = 0.48f)
                                     else Color.White.copy(alpha = 0.12f)
                                 )
                         )
@@ -836,23 +1100,26 @@ private fun HourlyRhythmSlide(data: WrappedSummary, accent: Color) {
 
         Spacer(Modifier.height(18.dp))
         val peakMinutes = (hourly[peakHour] / 60_000L).coerceAtLeast(1)
-        Text(
-            text = "En esa franja acumulaste $peakMinutes min de escucha.",
-            color = Color.White.copy(alpha = 0.75f),
-            fontSize = 13.sp,
-            textAlign = TextAlign.Center
-        )
+        StaggeredEntrance(visible = isVisible, delayMs = 450) {
+            Text(
+                text = "En esa franja acumulaste $peakMinutes min de escucha.",
+                color = Color.White.copy(alpha = 0.75f),
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center
+            )
+        }
     }
 }
 
 // -----------------------------------------------------------------------------
-// SLIDE 6: TARJETA RESUMEN COMPARTIBLE (ESTILO SPOTIFY)
+// SLIDE 6: TARJETA RESUMEN COMPARTIBLE CON CANTIDAD DE REPRODUCCIONES
 // -----------------------------------------------------------------------------
 @Composable
 private fun ShareCardSlide(
     data: WrappedSummary,
     rangeLabel: String,
     accent: Color,
+    isVisible: Boolean,
     isSharing: Boolean,
     onShareClick: () -> Unit
 ) {
@@ -870,114 +1137,141 @@ private fun ShareCardSlide(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        // Poster preview
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
-                .background(
-                    Brush.linearGradient(
-                        listOf(Color(0xFF1E1038), Color(0xFF3E1C75), Color(0xFF10132A))
-                    )
-                )
-                .border(1.5.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(28.dp))
-                .padding(22.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        LuneMoonLogo(size = 24.dp, color = accent)
-                        Text(
-                            text = "LUNE WRAPPED",
-                            color = Color.White,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 2.sp
+        StaggeredEntrance(visible = isVisible, delayMs = 80, scaleEffect = true) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(Color(0xFF1E1038), Color(0xFF3E1C75), Color(0xFF10132A))
                         )
-                    }
-                    Text(
-                        text = rangeLabel.uppercase(),
-                        color = accent,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 1.5.sp
                     )
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    CoverArtBox(
-                        model = topArtist?.coverModel ?: topSong?.coverModel,
-                        fallbackLetter = topArtist?.label?.firstOrNull()?.uppercase() ?: "L",
-                        size = 86.dp,
-                        isCircle = false,
-                        accent = accent
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
+                    .border(1.5.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(28.dp))
+                    .padding(22.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            LuneMoonLogo(size = 24.dp, color = accent)
+                            Text(
+                                text = "LUNE WRAPPED",
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = 2.sp
+                            )
+                        }
                         Text(
-                            text = "MINUTOS ESCUCHADOS",
-                            color = Color.White.copy(alpha = 0.65f),
-                            fontSize = 10.sp,
+                            text = rangeLabel.uppercase(),
+                            color = accent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
                             letterSpacing = 1.5.sp
                         )
-                        Text(
-                            text = "$totalMinutes min",
-                            color = accent,
-                            fontSize = 36.sp,
-                            fontFamily = FontFamily.Serif,
-                            fontWeight = FontWeight.Black
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        CoverArtBox(
+                            model = topArtist?.coverModel ?: topSong?.coverModel,
+                            fallbackLetter = topArtist?.label?.firstOrNull()?.uppercase() ?: "L",
+                            size = 86.dp,
+                            isCircle = false,
+                            accent = accent
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "MINUTOS ESCUCHADOS",
+                                color = Color.White.copy(alpha = 0.65f),
+                                fontSize = 10.sp,
+                                letterSpacing = 1.5.sp
+                            )
+                            Text(
+                                text = "$totalMinutes min",
+                                color = accent,
+                                fontSize = 36.sp,
+                                fontFamily = FontFamily.Serif,
+                                fontWeight = FontWeight.Black
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+
+                    SummaryLine(
+                        label = "Top Artista",
+                        value = topArtist?.label ?: "—",
+                        countText = topArtist?.let { formatPlays(it.plays) },
+                        accent = accent
+                    )
+                    SummaryLine(
+                        label = "Top Canción",
+                        value = topSong?.label ?: "—",
+                        countText = topSong?.let { formatPlays(it.plays) },
+                        accent = accent
+                    )
+                    if (topAlbum != null) {
+                        SummaryLine(
+                            label = "Top Álbum",
+                            value = topAlbum.label,
+                            countText = formatPlays(topAlbum.plays),
+                            accent = accent
                         )
                     }
+                    if (topGenre != null) {
+                        SummaryLine(
+                            label = "Top Género",
+                            value = topGenre.label,
+                            countText = formatPlays(topGenre.plays),
+                            accent = accent
+                        )
+                    }
+
+                    Text(
+                        text = "Generado el ${formatTimestamp(data.generatedAtMs)} • Lune Music",
+                        color = Color.White.copy(alpha = 0.5f),
+                        fontSize = 10.sp
+                    )
                 }
-
-                HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
-
-                SummaryLine("Top Artista", topArtist?.label ?: "—")
-                SummaryLine("Top Canción", topSong?.label ?: "—")
-                if (topAlbum != null) SummaryLine("Top Álbum", topAlbum.label)
-                if (topGenre != null) SummaryLine("Top Género", topGenre.label)
-
-                Text(
-                    text = "Generado el ${formatTimestamp(data.generatedAtMs)} • Lune Music",
-                    color = Color.White.copy(alpha = 0.5f),
-                    fontSize = 10.sp
-                )
             }
         }
 
         Spacer(Modifier.height(18.dp))
 
-        Button(
-            onClick = onShareClick,
-            enabled = !isSharing,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp),
-            shape = RoundedCornerShape(50),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = accent,
-                contentColor = Color(0xFF0A0A12)
-            )
-        ) {
-            if (isSharing) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    color = Color(0xFF0A0A12),
-                    strokeWidth = 2.dp
+        StaggeredEntrance(visible = isVisible, delayMs = 260) {
+            Button(
+                onClick = onShareClick,
+                enabled = !isSharing,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+                shape = RoundedCornerShape(50),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = accent,
+                    contentColor = Color(0xFF0A0A12)
                 )
-            } else {
-                Icon(Icons.Default.Share, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Compartir mi Wrapped", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+            ) {
+                if (isSharing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = Color(0xFF0A0A12),
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Icon(Icons.Default.Share, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Compartir mi Wrapped", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                }
             }
         }
     }
@@ -986,24 +1280,41 @@ private fun ShareCardSlide(
 // -----------------------------------------------------------------------------
 // COMPONENTES REUTILIZABLES
 // -----------------------------------------------------------------------------
+private fun formatPlays(plays: Int): String =
+    if (plays == 1) "1 vez" else "$plays veces"
+
 @Composable
-private fun SummaryLine(label: String, value: String) {
-    Column {
-        Text(
-            text = label.uppercase(),
-            color = Color.White.copy(alpha = 0.55f),
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.5.sp
-        )
-        Text(
-            text = value,
-            color = Color.White,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+private fun SummaryLine(label: String, value: String, countText: String?, accent: Color) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(
+                text = label.uppercase(),
+                color = Color.White.copy(alpha = 0.55f),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.5.sp
+            )
+            Text(
+                text = value,
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (!countText.isNullOrBlank()) {
+            Text(
+                text = countText,
+                color = accent,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+        }
     }
 }
 
@@ -1030,7 +1341,7 @@ private fun RankedItemCard(
     rank: Int,
     title: String,
     subtitle: String,
-    minutes: Long,
+    rightText: String,
     coverModel: Any?,
     isCircle: Boolean,
     accent: Color
@@ -1078,8 +1389,8 @@ private fun RankedItemCard(
             }
         }
         Text(
-            text = "$minutes min",
-            color = Color.White,
+            text = rightText,
+            color = accent,
             fontSize = 13.sp,
             fontWeight = FontWeight.ExtraBold
         )
@@ -1158,7 +1469,7 @@ private fun EmptyWrappedState(rangeLabel: String, accent: Color, modifier: Modif
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "Escuchá tus temas favoritos o probá cambiando el período arriba para generar tu Wrapped.",
+            text = "Escuchá tus temas favoritos o importá un backup desde el menú ⋮ arriba a la derecha.",
             color = Color.White.copy(alpha = 0.7f),
             fontSize = 14.sp,
             textAlign = TextAlign.Center
@@ -1267,15 +1578,14 @@ private suspend fun shareWrappedCard(
         }
         context.startActivity(Intent.createChooser(shareIntent, "Compartir mi Lune Wrapped"))
     } else {
-        // Fallback seguro a texto si el dispositivo no soporta MediaStore sin permisos
         val totalMin = (data.totalMs / 60_000L).coerceAtLeast(1)
         val text = buildString {
             appendLine("🌙 Mi Lune Wrapped ($rangeLabel)")
             appendLine("⏱️ $totalMin min escuchados (${data.totalPlays} reproducciones)")
-            data.topArtists.firstOrNull()?.let { appendLine("🎤 Top Artista: ${it.label}") }
-            data.topSongs.firstOrNull()?.let { appendLine("🎵 Top Canción: ${it.label}") }
-            data.topAlbums.firstOrNull()?.let { appendLine("💿 Top Álbum: ${it.label}") }
-            data.topGenres.firstOrNull()?.let { appendLine("🎧 Top Género: ${it.label}") }
+            data.topArtists.firstOrNull()?.let { appendLine("🎤 Top Artista: ${it.label} (${formatPlays(it.plays)})") }
+            data.topSongs.firstOrNull()?.let { appendLine("🎵 Top Canción: ${it.label} (${formatPlays(it.plays)})") }
+            data.topAlbums.firstOrNull()?.let { appendLine("💿 Top Álbum: ${it.label} (${formatPlays(it.plays)})") }
+            data.topGenres.firstOrNull()?.let { appendLine("🎧 Top Género: ${it.label} (${formatPlays(it.plays)})") }
         }
         val textIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
@@ -1299,7 +1609,6 @@ private fun renderWrappedPosterBitmap(
     val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(bmp)
 
-    // Fondo degradado
     val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         shader = LinearGradient(
             0f, 0f, w.toFloat(), h.toFloat(),
@@ -1310,7 +1619,6 @@ private fun renderWrappedPosterBitmap(
     }
     canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bgPaint)
 
-    // Logo Lune (media luna)
     val accentColor = 0xFFC084FC.toInt()
     val moonPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentColor }
     val cutoutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1E0E36.toInt() }
@@ -1332,7 +1640,6 @@ private fun renderWrappedPosterBitmap(
     }
     canvas.drawText(rangeLabel.uppercase(), 86f, 215f, pillPaint)
 
-    // Portada principal
     if (coverBitmap != null) {
         val coverRect = RectF(240f, 270f, 840f, 870f)
         val path = android.graphics.Path().apply {
@@ -1351,7 +1658,6 @@ private fun renderWrappedPosterBitmap(
         canvas.drawRoundRect(coverRect, 56f, 56f, borderPaint)
     }
 
-    // Minutos escuchados
     val totalMin = (data.totalMs / 60_000L).coerceAtLeast(1)
     val bigNumPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = accentColor
@@ -1370,36 +1676,50 @@ private fun renderWrappedPosterBitmap(
     }
     canvas.drawText("MINUTOS ESCUCHADOS", w / 2f, 1105f, subPaint)
 
-    // Tarjeta de resumen inferior
     val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x22FFFFFF }
     canvas.drawRoundRect(RectF(80f, 1170f, w - 80f, 1740f), 44f, 44f, cardPaint)
 
     val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xAAC084FC.toInt()
-        textSize = 28f
+        textSize = 26f
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         letterSpacing = 0.12f
     }
     val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.WHITE
-        textSize = 44f
+        textSize = 42f
         typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+    }
+    val countPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = accentColor
+        textSize = 32f
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        textAlign = Paint.Align.RIGHT
     }
 
     var y = 1255f
-    fun drawRow(label: String, value: String) {
-        val safeValue = if (value.length > 26) value.take(25) + "…" else value
+    fun drawRow(label: String, value: String, plays: Int?) {
+        val safeValue = if (value.length > 22) value.take(21) + "…" else value
         canvas.drawText(label, 130f, y, labelPaint)
-        canvas.drawText(safeValue, 130f, y + 52f, valuePaint)
+        canvas.drawText(safeValue, 130f, y + 50f, valuePaint)
+        if (plays != null) {
+            canvas.drawText(formatPlays(plays), w - 130f, y + 48f, countPaint)
+        }
         y += 126f
     }
 
-    drawRow("TOP ARTISTA", data.topArtists.firstOrNull()?.label ?: "—")
-    drawRow("TOP CANCIÓN", data.topSongs.firstOrNull()?.label ?: "—")
-    drawRow("TOP ÁLBUM", data.topAlbums.firstOrNull()?.label ?: "—")
+    val topArtist = data.topArtists.firstOrNull()
+    val topSong = data.topSongs.firstOrNull()
+    val topAlbum = data.topAlbums.firstOrNull()
+    val topGenre = data.topGenres.firstOrNull()
+
+    drawRow("TOP ARTISTA", topArtist?.label ?: "—", topArtist?.plays)
+    drawRow("TOP CANCIÓN", topSong?.label ?: "—", topSong?.plays)
+    drawRow("TOP ÁLBUM", topAlbum?.label ?: "—", topAlbum?.plays)
     drawRow(
         "TOP GÉNERO",
-        data.topGenres.firstOrNull()?.label ?: "${data.totalPlays} reproducciones"
+        topGenre?.label ?: "${data.totalPlays} reproducciones",
+        topGenre?.plays
     )
 
     val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
