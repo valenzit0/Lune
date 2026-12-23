@@ -256,40 +256,98 @@ fun PlayerCustomizationScreen(
 
                         Spacer(modifier = Modifier.height(18.dp))
 
-                        // Live Cover Preview
+                        // Live Cover Preview (interactivo para Vinilo, Jewel Case y Casete)
                         val mockCoverPainter = painterResource(R.drawable.ic_launcher_foreground)
+                        val previewCoverSize = if (physicalCoverStyle == SettingsManager.PHYSICAL_COVER_CASSETTE) 230.dp else 186.dp
                         Box(
                             modifier = Modifier
-                                .size(180.dp)
+                                .size(previewCoverSize)
                                 .scale(coverScale),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (coverShape == 2 && coverVinylEffect) {
-                                VinylRecordCover(
-                                    painter = mockCoverPainter,
-                                    rotation = if (coverSpin) rotation else 0f,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                val activeShape = when (coverShape) {
-                                    1 -> RoundedCornerShape(0.dp)
-                                    2 -> CircleShape
-                                    else -> RoundedCornerShape(24.dp)
+                            when (physicalCoverStyle) {
+                                SettingsManager.PHYSICAL_COVER_VINYL -> {
+                                    InteractiveVinylCover(
+                                        isPlaying = previewIsPlaying,
+                                        progress = previewProgress,
+                                        durationMs = 225_000L,
+                                        onScrubProgress = { previewProgress = it },
+                                        spinEnabled = coverSpin,
+                                        scrubEnabled = vinylScrubEnabled,
+                                        showTonearm = true,
+                                        modifier = Modifier.fillMaxSize()
+                                    ) {
+                                        Image(
+                                            painter = mockCoverPainter,
+                                            contentDescription = null,
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                    }
                                 }
-                                Surface(
-                                    shape = activeShape,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .rotate(if (coverShape == 2 && coverSpin) rotation else 0f),
-                                    color = if (hasBlurBackground) Color.White.copy(alpha = 0.15f) else MaterialTheme.colorScheme.primaryContainer,
-                                    tonalElevation = if (hasBlurBackground) 0.dp else 8.dp
-                                ) {
-                                    Image(
-                                        painter = mockCoverPainter,
-                                        contentDescription = null,
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentScale = ContentScale.Crop
-                                    )
+
+                                SettingsManager.PHYSICAL_COVER_JEWEL_CASE -> {
+                                    JewelCaseCover(
+                                        gyroEnabled = jewelCaseGyroEnabled,
+                                        modifier = Modifier.fillMaxSize()
+                                    ) {
+                                        Image(
+                                            painter = mockCoverPainter,
+                                            contentDescription = null,
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                    }
+                                }
+
+                                SettingsManager.PHYSICAL_COVER_CASSETTE -> {
+                                    RetroCassetteCover(
+                                        title = currentSong?.title ?: "Starlight Sonata",
+                                        artist = currentSong?.artist ?: "Lune MrDemonc",
+                                        progress = previewProgress,
+                                        durationMs = currentSong?.duration ?: 225_000L,
+                                        labelFontFamily = settingsManager.resolveFontFamily(),
+                                        accentColor = activePrimary,
+                                        modifier = Modifier.fillMaxSize()
+                                    ) {
+                                        Image(
+                                            painter = mockCoverPainter,
+                                            contentDescription = null,
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                    }
+                                }
+
+                                else -> {
+                                    if (coverShape == 2 && coverVinylEffect) {
+                                        VinylRecordCover(
+                                            painter = mockCoverPainter,
+                                            rotation = if (coverSpin) rotation else 0f,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        val activeShape = when (coverShape) {
+                                            1 -> RoundedCornerShape(0.dp)
+                                            2 -> CircleShape
+                                            else -> RoundedCornerShape(24.dp)
+                                        }
+                                        Surface(
+                                            shape = activeShape,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .rotate(if (coverShape == 2 && coverSpin) rotation else 0f),
+                                            color = if (hasBlurBackground) Color.White.copy(alpha = 0.15f) else MaterialTheme.colorScheme.primaryContainer,
+                                            tonalElevation = if (hasBlurBackground) 0.dp else 8.dp
+                                        ) {
+                                            Image(
+                                                painter = mockCoverPainter,
+                                                contentDescription = null,
+                                                modifier = Modifier.fillMaxSize(),
+                                                contentScale = ContentScale.Crop
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
