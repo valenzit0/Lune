@@ -140,25 +140,4 @@ cd Lune
 
 The output APK will be available at: `app/build/outputs/apk/release/Lune-release.apk`
 
-## 👥 The Community
-
-- [Code of Conduct](CODE_OF_CONDUCT.md)
-- [License](LICENSE)
-- [Third-Party Notices](THIRD_PARTY_NOTICES.md)
-- [Security Policy](SECURITY.md)
-- [Technical Reference](TECHNICAL_REFERENCE.md)
-
-## Other Donation Options
-
-### ☕ Monero (XMR)
-
-```text
-monero:88s5Re4p6a3P9TtqaG1G2Yeq5Ppp1w1npXebyLjktuxYgurFAGn4GRbKuPKGbx1pD1bBwohtAriL7JqB12ECp4SnMN1T3q9
-```
-
-## 🤝 Credits
-
-- **MrDemonc**: Project Creator & Lead Developer.
-- **Desukia**: Design testing and UX feedback.
-
 ---
