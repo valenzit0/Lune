@@ -106,6 +106,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.demonlab.lune.ui.activities.InteractiveVinylCover
+import com.demonlab.lune.ui.activities.JewelCaseCover
+import com.demonlab.lune.ui.activities.RetroCassetteCover
 import com.demonlab.lune.R
 import com.demonlab.lune.tools.PlaybackManager
 import com.demonlab.lune.tools.SettingsManager
