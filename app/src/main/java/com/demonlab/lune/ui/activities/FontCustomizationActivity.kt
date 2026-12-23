@@ -32,7 +32,9 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.demonlab.lune.R
@@ -222,6 +224,12 @@ fun FontCustomizationScreen(
             ) {
                 // Section 1: Font Size & Live Preview
                 SettingsSection(title = stringResource(R.string.font_preview)) {
+                    val cassetteSampleText = if (currentSong != null) {
+                        "${currentSong.title} — ${currentSong.artist}"
+                    } else {
+                        "Starlight Sonata — Lune"
+                    }
+
                     FontPreviewCard(
                         hasBlurBackground = hasBlurBackground,
                         isDarkTheme = isDarkTheme,
@@ -234,7 +242,10 @@ fun FontCustomizationScreen(
                             "cursive" -> stringResource(R.string.font_cursive)
                             "custom" -> settingsManager.customFontFileName.substringBeforeLast('.')
                             else -> stringResource(R.string.font_default_lune)
-                        }
+                        },
+                        previewFontFamily = settingsManager.resolveFontFamily(),
+                        isCassetteActive = settingsManager.physicalCoverStyle == SettingsManager.PHYSICAL_COVER_CASSETTE,
+                        cassetteSampleText = cassetteSampleText
                     )
                 }
 
@@ -443,7 +454,10 @@ fun FontCustomizationScreen(
 private fun FontPreviewCard(
     hasBlurBackground: Boolean,
     isDarkTheme: Boolean,
-    currentFontName: String
+    currentFontName: String,
+    previewFontFamily: FontFamily,
+    isCassetteActive: Boolean,
+    cassetteSampleText: String
 ) {
     val cardBg = if (hasBlurBackground) {
         if (isDarkTheme) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.22f)
@@ -528,6 +542,56 @@ private fun FontPreviewCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (hasBlurBackground) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Vista previa en vivo de la etiqueta manuscrita del Casete retro
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFFF4EFE4),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isCassetteActive) "ETIQUETA DE CASETE ACTIVA" else "VISTA PREVIA EN CASETE",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF6B6574)
+                        )
+                        Text(
+                            text = cassetteSampleText,
+                            fontFamily = previewFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontStyle = FontStyle.Italic,
+                            fontSize = 14.sp,
+                            color = Color(0xFF1D1B20),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Surface(
+                        color = Color(0xFF1D1B20),
+                        shape = RoundedCornerShape(4.dp)
+                    ) {
+                        Text(
+                            text = "SIDE A",
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.sp,
+                            color = Color(0xFFF4EFE4),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
         }
     }
 }
