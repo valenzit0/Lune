@@ -312,7 +312,13 @@ class ListeningStatsDatabase(context: Context) :
         }
 
         val topGenres = genrePlaysMap.entries
-            .sortedWith(compareByDescending> { it.value }.thenByDescending { genreMsMap[it.key] ?: 0L })
+            .sortedWith(
+                Comparator { a, b ->
+                    val byPlays = b.value.compareTo(a.value)
+                    if (byPlays != 0) byPlays
+                    else (genreMsMap[b.key] ?: 0L).compareTo(genreMsMap[a.key] ?: 0L)
+                }
+            )
             .take(5)
             .map { (genre, plays) ->
                 RankedStat(
