@@ -1,6 +1,7 @@
 package com.demonlab.lune.ui.activities
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -23,7 +24,6 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -38,12 +38,14 @@ import com.demonlab.lune.tools.SettingsManager
 import com.demonlab.lune.ui.components.AppBlurBackdrop
 import com.demonlab.lune.ui.components.BouncySwitch
 import com.demonlab.lune.ui.player.PlayerGradientBackground
-import com.demonlab.lune.ui.player.rememberCoverPalette
 import com.demonlab.lune.ui.player.ReusableSkipIcon
+import com.demonlab.lune.ui.player.rememberCoverPalette
 import com.demonlab.lune.ui.theme.LuneTheme
 import com.demonlab.lune.ui.theme.getControlsPrimaryColor
 import com.demonlab.lune.ui.utils.bounceClick
 import kotlinx.coroutines.delay
+import java.util.Locale
+import kotlin.math.roundToInt
 
 class PlayerCustomizationActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -133,7 +135,14 @@ fun PlayerCustomizationScreen(
     var isControlsFilled by remember { mutableStateOf(settingsManager.isControlsFilled) }
     var useCustomControlsColor by remember { mutableStateOf(settingsManager.useCustomControlsColor) }
     var controlsColorPalette by remember { mutableIntStateOf(settingsManager.controlsColorPalette) }
+
+    // Fase 1A: Fondo del reproductor y motor generativo AGSL
     var isPlayerGradientBackgroundEnabled by remember { mutableStateOf(settingsManager.isPlayerGradientBackgroundEnabled) }
+    var playerShaderStyle by remember { mutableIntStateOf(settingsManager.playerShaderStyle) }
+    var shaderFilmGrainIntensity by remember { mutableFloatStateOf(settingsManager.shaderFilmGrainIntensity) }
+    var shaderAnimationSpeed by remember { mutableFloatStateOf(settingsManager.shaderAnimationSpeed) }
+    var shaderAudioReactive by remember { mutableStateOf(settingsManager.shaderAudioReactive) }
+
     var useQuickPlayer by remember { mutableStateOf(settingsManager.useQuickPlayer) }
     var isLyricsOnCoverEnabled by remember { mutableStateOf(settingsManager.isLyricsOnCoverEnabled) }
     var isGesturesEnabled by remember { mutableStateOf(settingsManager.isGesturesEnabled) }
@@ -168,6 +177,12 @@ fun PlayerCustomizationScreen(
         Color.White
     } else {
         MaterialTheme.colorScheme.primary
+    }
+
+    val cardBgColor = if (hasBlurBackground) {
+        if (isDarkTheme) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.22f)
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
     }
 
     AppBlurBackdrop(
@@ -248,97 +263,34 @@ fun PlayerCustomizationScreen(
                             modifier = Modifier.padding(20.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                        Text(
-                            text = stringResource(R.string.cover_preview),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (hasBlurBackground) Color.White.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                            Text(
+                                text = stringResource(R.string.cover_preview),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (hasBlurBackground) Color.White.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
 
-                        Spacer(modifier = Modifier.height(18.dp))
+                            Spacer(modifier = Modifier.height(18.dp))
 
-                        // Live Cover Preview (interactivo para Vinilo, Jewel Case y Casete)
-                        val mockCoverPainter = painterResource(R.drawable.ic_launcher_foreground)
-                        val previewCoverSize = if (physicalCoverStyle == SettingsManager.PHYSICAL_COVER_CASSETTE) 230.dp else 186.dp
-                        Box(
-                            modifier = Modifier
-                                .size(previewCoverSize)
-                                .scale(coverScale),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            when (physicalCoverStyle) {
-                                SettingsManager.PHYSICAL_COVER_VINYL -> {
-                                    InteractiveVinylCover(
-                                        isPlaying = previewIsPlaying,
-                                        progress = previewProgress,
-                                        durationMs = 225_000L,
-                                        onScrubProgress = { previewProgress = it },
-                                        spinEnabled = coverSpin,
-                                        scrubEnabled = vinylScrubEnabled,
-                                        showTonearm = true,
-                                        modifier = Modifier.fillMaxSize()
-                                    ) {
-                                        Image(
-                                            painter = mockCoverPainter,
-                                            contentDescription = null,
-                                            modifier = Modifier.fillMaxSize(),
-                                            contentScale = ContentScale.Crop
-                                        )
-                                    }
-                                }
-
-                                SettingsManager.PHYSICAL_COVER_JEWEL_CASE -> {
-                                    JewelCaseCover(
-                                        gyroEnabled = jewelCaseGyroEnabled,
-                                        modifier = Modifier.fillMaxSize()
-                                    ) {
-                                        Image(
-                                            painter = mockCoverPainter,
-                                            contentDescription = null,
-                                            modifier = Modifier.fillMaxSize(),
-                                            contentScale = ContentScale.Crop
-                                        )
-                                    }
-                                }
-
-                                SettingsManager.PHYSICAL_COVER_CASSETTE -> {
-                                    RetroCassetteCover(
-                                        title = currentSong?.title ?: "Starlight Sonata",
-                                        artist = currentSong?.artist ?: "Lune MrDemonc",
-                                        progress = previewProgress,
-                                        durationMs = currentSong?.duration ?: 225_000L,
-                                        labelFontFamily = settingsManager.resolveFontFamily(),
-                                        accentColor = activePrimary,
-                                        modifier = Modifier.fillMaxSize()
-                                    ) {
-                                        Image(
-                                            painter = mockCoverPainter,
-                                            contentDescription = null,
-                                            modifier = Modifier.fillMaxSize(),
-                                            contentScale = ContentScale.Crop
-                                        )
-                                    }
-                                }
-
-                                else -> {
-                                    if (coverShape == 2 && coverVinylEffect) {
-                                        VinylRecordCover(
-                                            painter = mockCoverPainter,
-                                            rotation = if (coverSpin) rotation else 0f,
+                            // Live Cover Preview (interactivo para Vinilo, Jewel Case y Casete)
+                            val mockCoverPainter = painterResource(R.drawable.ic_launcher_foreground)
+                            val previewCoverSize = if (physicalCoverStyle == SettingsManager.PHYSICAL_COVER_CASSETTE) 230.dp else 186.dp
+                            Box(
+                                modifier = Modifier
+                                    .size(previewCoverSize)
+                                    .scale(coverScale),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                when (physicalCoverStyle) {
+                                    SettingsManager.PHYSICAL_COVER_VINYL -> {
+                                        InteractiveVinylCover(
+                                            isPlaying = previewIsPlaying,
+                                            progress = previewProgress,
+                                            durationMs = 225_000L,
+                                            onScrubProgress = { previewProgress = it },
+                                            spinEnabled = coverSpin,
+                                            scrubEnabled = vinylScrubEnabled,
+                                            showTonearm = true,
                                             modifier = Modifier.fillMaxSize()
-                                        )
-                                    } else {
-                                        val activeShape = when (coverShape) {
-                                            1 -> RoundedCornerShape(0.dp)
-                                            2 -> CircleShape
-                                            else -> RoundedCornerShape(24.dp)
-                                        }
-                                        Surface(
-                                            shape = activeShape,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .rotate(if (coverShape == 2 && coverSpin) rotation else 0f),
-                                            color = if (hasBlurBackground) Color.White.copy(alpha = 0.15f) else MaterialTheme.colorScheme.primaryContainer,
-                                            tonalElevation = if (hasBlurBackground) 0.dp else 8.dp
                                         ) {
                                             Image(
                                                 painter = mockCoverPainter,
@@ -348,236 +300,66 @@ fun PlayerCustomizationScreen(
                                             )
                                         }
                                     }
-                                }
-                            }
-                        }
 
-                        Spacer(modifier = Modifier.height(18.dp))
-
-                        // Song Info
-                        Text(
-                            text = "Starlight Sonata",
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Lune MrDemonc",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (hasBlurBackground) Color.White.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        // Live Progress Bar Preview
-                        val progressColor = if (hasBlurBackground) Color.White else activePrimary
-                        val progressTrackColor = if (hasBlurBackground) Color.White.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceVariant
-                        val targetAmplitude: (Float) -> Float = { 1f }
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (progressBarStyle == 1) {
-                                LinearProgressIndicator(
-                                    progress = { 0.42f },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 4.dp),
-                                    color = progressColor,
-                                    trackColor = progressTrackColor,
-                                    drawStopIndicator = {}
-                                )
-                            } else {
-                                LinearWavyProgressIndicator(
-                                    progress = { 0.42f },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 4.dp),
-                                    color = progressColor,
-                                    trackColor = progressTrackColor,
-                                    amplitude = targetAmplitude
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        // Time stamps
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "1:24",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (hasBlurBackground) Color.White.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = "3:45",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (hasBlurBackground) Color.White.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(18.dp))
-
-                        // Live Controls Preview
-                        var mockIsPlaying by remember { mutableStateOf(false) }
-                        var mockShowLabel by remember { mutableStateOf(false) }
-                        var mockFirstComp by remember { mutableStateOf(true) }
-                        var mockTrigger by remember { mutableIntStateOf(0) }
-
-                        LaunchedEffect(mockIsPlaying, mockTrigger) {
-                            if (mockFirstComp) {
-                                mockFirstComp = false
-                                return@LaunchedEffect
-                            }
-                            mockShowLabel = true
-                            delay(1300L)
-                            mockShowLabel = false
-                        }
-
-                        val mockPlayWidth by animateDpAsState(
-                            targetValue = if (mockShowLabel) 156.dp else 96.dp,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            ),
-                            label = "MockPlayWidth"
-                        )
-
-                        val previewSkipShape = RoundedCornerShape(26.dp)
-                        val previewPlayShape = RoundedCornerShape(30.dp)
-                        val previewSkipBorder = BorderStroke(
-                            width = 1.dp,
-                            color = if (hasBlurBackground) {
-                                if (isDarkTheme) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.12f)
-                            } else if (useCustomControlsColor) {
-                                activePrimary.copy(alpha = 0.20f)
-                            } else {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-                            }
-                        )
-                        val previewPlayBorder = BorderStroke(
-                            width = 1.dp,
-                            color = if (hasBlurBackground) {
-                                if (isDarkTheme) Color.White.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.15f)
-                            } else if (useCustomControlsColor) {
-                                activePrimary.copy(alpha = 0.35f)
-                            } else {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-                            }
-                        )
-
-                        val previewPlayBg = if (useCustomControlsColor) {
-                            activePrimary
-                        } else if (hasBlurBackground) {
-                            Color.White
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        }
-
-                        val previewPlayTint = if (useCustomControlsColor) {
-                            if (activePrimary.luminance() > 0.45f) Color(0xFF141316) else Color.White
-                        } else if (hasBlurBackground) {
-                            Color.Black
-                        } else {
-                            MaterialTheme.colorScheme.onPrimary
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                shape = previewSkipShape,
-                                color = activeContainerColor,
-                                border = previewSkipBorder,
-                                modifier = Modifier.size(68.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    ReusableSkipIcon(
-                                        isNext = false,
-                                        controlsIconStyle = controlsIconStyle,
-                                        isControlsFilled = isControlsFilled,
-                                        tint = activeIconTint,
-                                        modifier = Modifier.size(34.dp)
-                                    )
-                                }
-                            }
-
-                            Surface(
-                                onClick = {
-                                    mockTrigger++
-                                    mockIsPlaying = !mockIsPlaying
-                                },
-                                shape = previewPlayShape,
-                                color = previewPlayBg,
-                                border = previewPlayBorder,
-                                modifier = Modifier
-                                    .height(68.dp)
-                                    .width(mockPlayWidth)
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier.fillMaxSize()
-                                ) {
-                                    Row(
-                                        horizontalArrangement = Arrangement.Center,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(horizontal = 8.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = if (mockIsPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                            contentDescription = null,
-                                            tint = previewPlayTint,
-                                            modifier = Modifier.size(36.dp)
-                                        )
-
-                                        AnimatedVisibility(
-                                            visible = mockShowLabel,
-                                            enter = fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
-                                                    expandHorizontally(
-                                                        expandFrom = Alignment.Start,
-                                                        animationSpec = spring(
-                                                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                            stiffness = Spring.StiffnessMediumLow
-                                                        )
-                                                    ) +
-                                                    scaleIn(
-                                                        initialScale = 0.8f,
-                                                        animationSpec = spring(
-                                                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                            stiffness = Spring.StiffnessMediumLow
-                                                        )
-                                                    ),
-                                            exit = fadeOut(animationSpec = tween(150)) +
-                                                    shrinkHorizontally(
-                                                        shrinkTowards = Alignment.Start,
-                                                        animationSpec = spring(stiffness = Spring.StiffnessMedium)
-                                                    )
+                                    SettingsManager.PHYSICAL_COVER_JEWEL_CASE -> {
+                                        JewelCaseCover(
+                                            gyroEnabled = jewelCaseGyroEnabled,
+                                            modifier = Modifier.fillMaxSize()
                                         ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier.padding(start = 6.dp, end = 4.dp)
+                                            Image(
+                                                painter = mockCoverPainter,
+                                                contentDescription = null,
+                                                modifier = Modifier.fillMaxSize(),
+                                                contentScale = ContentScale.Crop
+                                            )
+                                        }
+                                    }
+
+                                    SettingsManager.PHYSICAL_COVER_CASSETTE -> {
+                                        RetroCassetteCover(
+                                            title = currentSong?.title ?: "Starlight Sonata",
+                                            artist = currentSong?.artist ?: "Lune MrDemonc",
+                                            progress = previewProgress,
+                                            durationMs = currentSong?.duration ?: 225_000L,
+                                            labelFontFamily = settingsManager.resolveFontFamily(),
+                                            accentColor = activePrimary,
+                                            modifier = Modifier.fillMaxSize()
+                                        ) {
+                                            Image(
+                                                painter = mockCoverPainter,
+                                                contentDescription = null,
+                                                modifier = Modifier.fillMaxSize(),
+                                                contentScale = ContentScale.Crop
+                                            )
+                                        }
+                                    }
+
+                                    else -> {
+                                        if (coverShape == 2 && coverVinylEffect) {
+                                            VinylRecordCover(
+                                                painter = mockCoverPainter,
+                                                rotation = if (coverSpin) rotation else 0f,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        } else {
+                                            val activeShape = when (coverShape) {
+                                                1 -> RoundedCornerShape(0.dp)
+                                                2 -> CircleShape
+                                                else -> RoundedCornerShape(24.dp)
+                                            }
+                                            Surface(
+                                                shape = activeShape,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .rotate(if (coverShape == 2 && coverSpin) rotation else 0f),
+                                                color = if (hasBlurBackground) Color.White.copy(alpha = 0.15f) else MaterialTheme.colorScheme.primaryContainer,
+                                                tonalElevation = if (hasBlurBackground) 0.dp else 8.dp
                                             ) {
-                                                Text(
-                                                    text = stringResource(if (mockIsPlaying) R.string.play_state_play else R.string.play_state_pause),
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = previewPlayTint,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Clip
+                                                Image(
+                                                    painter = mockCoverPainter,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    contentScale = ContentScale.Crop
                                                 )
                                             }
                                         }
@@ -585,28 +367,543 @@ fun PlayerCustomizationScreen(
                                 }
                             }
 
-                            Surface(
-                                shape = previewSkipShape,
-                                color = activeContainerColor,
-                                border = previewSkipBorder,
-                                modifier = Modifier.size(68.dp)
+                            Spacer(modifier = Modifier.height(18.dp))
+
+                            // Song Info
+                            Text(
+                                text = "Starlight Sonata",
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Lune MrDemonc",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (hasBlurBackground) Color.White.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            Spacer(modifier = Modifier.height(16.dp))
+
+                            // Live Progress Bar Preview
+                            val progressColor = if (hasBlurBackground) Color.White else activePrimary
+                            val progressTrackColor = if (hasBlurBackground) Color.White.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceVariant
+                            val targetAmplitude: (Float) -> Float = { 1f }
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    ReusableSkipIcon(
-                                        isNext = true,
-                                        controlsIconStyle = controlsIconStyle,
-                                        isControlsFilled = isControlsFilled,
-                                        tint = activeIconTint,
-                                        modifier = Modifier.size(34.dp)
+                                if (progressBarStyle == 1) {
+                                    LinearProgressIndicator(
+                                        progress = { 0.42f },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 4.dp),
+                                        color = progressColor,
+                                        trackColor = progressTrackColor,
+                                        drawStopIndicator = {}
+                                    )
+                                } else {
+                                    LinearWavyProgressIndicator(
+                                        progress = { 0.42f },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 4.dp),
+                                        color = progressColor,
+                                        trackColor = progressTrackColor,
+                                        amplitude = targetAmplitude
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            // Time stamps
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "1:24",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (hasBlurBackground) Color.White.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "3:45",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (hasBlurBackground) Color.White.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(18.dp))
+
+                            // Live Controls Preview
+                            var mockIsPlaying by remember { mutableStateOf(false) }
+                            var mockShowLabel by remember { mutableStateOf(false) }
+                            var mockFirstComp by remember { mutableStateOf(true) }
+                            var mockTrigger by remember { mutableIntStateOf(0) }
+
+                            LaunchedEffect(mockIsPlaying, mockTrigger) {
+                                if (mockFirstComp) {
+                                    mockFirstComp = false
+                                    return@LaunchedEffect
+                                }
+                                mockShowLabel = true
+                                delay(1300L)
+                                mockShowLabel = false
+                            }
+
+                            val mockPlayWidth by animateDpAsState(
+                                targetValue = if (mockShowLabel) 156.dp else 96.dp,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                ),
+                                label = "MockPlayWidth"
+                            )
+
+                            val previewSkipShape = RoundedCornerShape(26.dp)
+                            val previewPlayShape = RoundedCornerShape(30.dp)
+                            val previewSkipBorder = BorderStroke(
+                                width = 1.dp,
+                                color = if (hasBlurBackground) {
+                                    if (isDarkTheme) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.12f)
+                                } else if (useCustomControlsColor) {
+                                    activePrimary.copy(alpha = 0.20f)
+                                } else {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                                }
+                            )
+                            val previewPlayBorder = BorderStroke(
+                                width = 1.dp,
+                                color = if (hasBlurBackground) {
+                                    if (isDarkTheme) Color.White.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.15f)
+                                } else if (useCustomControlsColor) {
+                                    activePrimary.copy(alpha = 0.35f)
+                                } else {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                                }
+                            )
+
+                            val previewPlayBg = if (useCustomControlsColor) {
+                                activePrimary
+                            } else if (hasBlurBackground) {
+                                Color.White
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            }
+
+                            val previewPlayTint = if (useCustomControlsColor) {
+                                if (activePrimary.luminance() > 0.45f) Color(0xFF141316) else Color.White
+                            } else if (hasBlurBackground) {
+                                Color.Black
+                            } else {
+                                MaterialTheme.colorScheme.onPrimary
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    shape = previewSkipShape,
+                                    color = activeContainerColor,
+                                    border = previewSkipBorder,
+                                    modifier = Modifier.size(68.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        ReusableSkipIcon(
+                                            isNext = false,
+                                            controlsIconStyle = controlsIconStyle,
+                                            isControlsFilled = isControlsFilled,
+                                            tint = activeIconTint,
+                                            modifier = Modifier.size(34.dp)
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    onClick = {
+                                        mockTrigger++
+                                        mockIsPlaying = !mockIsPlaying
+                                    },
+                                    shape = previewPlayShape,
+                                    color = previewPlayBg,
+                                    border = previewPlayBorder,
+                                    modifier = Modifier
+                                        .height(68.dp)
+                                        .width(mockPlayWidth)
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.fillMaxSize()
+                                    ) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.Center,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(horizontal = 8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (mockIsPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                                contentDescription = null,
+                                                tint = previewPlayTint,
+                                                modifier = Modifier.size(36.dp)
+                                            )
+
+                                            AnimatedVisibility(
+                                                visible = mockShowLabel,
+                                                enter = fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
+                                                        expandHorizontally(
+                                                            expandFrom = Alignment.Start,
+                                                            animationSpec = spring(
+                                                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                                stiffness = Spring.StiffnessMediumLow
+                                                            )
+                                                        ) +
+                                                        scaleIn(
+                                                            initialScale = 0.8f,
+                                                            animationSpec = spring(
+                                                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                                stiffness = Spring.StiffnessMediumLow
+                                                            )
+                                                        ),
+                                                exit = fadeOut(animationSpec = tween(150)) +
+                                                        shrinkHorizontally(
+                                                            shrinkTowards = Alignment.Start,
+                                                            animationSpec = spring(stiffness = Spring.StiffnessMedium)
+                                                        )
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier.padding(start = 6.dp, end = 4.dp)
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(if (mockIsPlaying) R.string.play_state_play else R.string.play_state_pause),
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = previewPlayTint,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Clip
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Surface(
+                                    shape = previewSkipShape,
+                                    color = activeContainerColor,
+                                    border = previewSkipBorder,
+                                    modifier = Modifier.size(68.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        ReusableSkipIcon(
+                                            isNext = true,
+                                            controlsIconStyle = controlsIconStyle,
+                                            isControlsFilled = isControlsFilled,
+                                            tint = activeIconTint,
+                                            modifier = Modifier.size(34.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Section: Fondo del reproductor & Motor generativo AGSL (Fase 1A)
+                SettingsSection(title = "Fondo del reproductor") {
+                    SettingsPreferenceItem(
+                        headlineText = "Fondo con degradado",
+                        supportingText = "Usa colores dinámicos de la portada y shaders generativos AGSL",
+                        icon = Icons.Default.Gradient,
+                        position = if (isPlayerGradientBackgroundEnabled) SectionPosition.FIRST else SectionPosition.SINGLE,
+                        trailingContent = {
+                            BouncySwitch(
+                                checked = isPlayerGradientBackgroundEnabled,
+                                onCheckedChange = {
+                                    isPlayerGradientBackgroundEnabled = it
+                                    settingsManager.isPlayerGradientBackgroundEnabled = it
+                                },
+                                thumbContent = {
+                                    Icon(
+                                        imageVector = if (isPlayerGradientBackgroundEnabled) Icons.Default.Check else Icons.Default.Close,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(SwitchDefaults.IconSize)
+                                    )
+                                }
+                            )
+                        }
+                    )
+
+                    AnimatedVisibility(
+                        visible = isPlayerGradientBackgroundEnabled,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        Column {
+                            val shaderPickerShape = if (playerShaderStyle == 0) {
+                                RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 28.dp, bottomEnd = 28.dp)
+                            } else {
+                                RoundedCornerShape(4.dp)
+                            }
+
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 1.dp),
+                                shape = shaderPickerShape,
+                                color = cardBgColor,
+                                tonalElevation = if (hasBlurBackground) 0.dp else 1.dp
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 16.dp)
+                                ) {
+                                    Text(
+                                        text = "Motor generativo AGSL",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(horizontal = 8.dp)
+                                    )
+                                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = "Android < 13: se aplicará el modo compatible suavizado",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (hasBlurBackground) Color.White.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 8.dp)
+                                        )
+                                    }
+
+                                    Spacer(modifier = Modifier.height(14.dp))
+
+                                    val shaderModes = listOf(
+                                        Triple(0, "Clásico", Icons.Default.Gradient),
+                                        Triple(1, "Mesh", Icons.Default.BlurOn),
+                                        Triple(2, "Vidrio", Icons.Default.Grain),
+                                        Triple(3, "Aurora", Icons.Default.AutoAwesome)
+                                    )
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceEvenly,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        shaderModes.forEach { (styleId, label, icon) ->
+                                            val isSelected = playerShaderStyle == styleId
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .bounceClick()
+                                                    .clickable {
+                                                        playerShaderStyle = styleId
+                                                        settingsManager.playerShaderStyle = styleId
+                                                    }
+                                            ) {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = if (isSelected) {
+                                                        if (hasBlurBackground) Color.White.copy(alpha = 0.25f) else MaterialTheme.colorScheme.primaryContainer
+                                                    } else {
+                                                        if (hasBlurBackground) Color.White.copy(alpha = 0.10f) else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
+                                                    },
+                                                    border = BorderStroke(
+                                                        2.dp,
+                                                        if (isSelected) (if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.primary) else Color.Transparent
+                                                    ),
+                                                    modifier = Modifier.size(56.dp)
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                                        Icon(
+                                                            imageVector = icon,
+                                                            contentDescription = label,
+                                                            tint = if (isSelected) {
+                                                                if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.primary
+                                                            } else {
+                                                                if (hasBlurBackground) Color.White.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                                                            },
+                                                            modifier = Modifier.size(26.dp)
+                                                        )
+                                                    }
+                                                }
+                                                Spacer(modifier = Modifier.height(6.dp))
+                                                Text(
+                                                    text = label,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    color = if (isSelected) {
+                                                        if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        if (hasBlurBackground) Color.White.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            AnimatedVisibility(
+                                visible = playerShaderStyle != 0,
+                                enter = expandVertically() + fadeIn(),
+                                exit = shrinkVertically() + fadeOut()
+                            ) {
+                                Column {
+                                    // Sliders de Grano fílmico y Velocidad de animación
+                                    val grainSliderState = remember {
+                                        SliderState(
+                                            value = shaderFilmGrainIntensity,
+                                            trackRange = 0f..1f
+                                        )
+                                    }
+                                    LaunchedEffect(shaderFilmGrainIntensity) {
+                                        if (grainSliderState.value != shaderFilmGrainIntensity) {
+                                            grainSliderState.value = shaderFilmGrainIntensity
+                                        }
+                                    }
+
+                                    val speedSliderState = remember {
+                                        SliderState(
+                                            value = shaderAnimationSpeed,
+                                            trackRange = 0.35f..1.8f
+                                        )
+                                    }
+                                    LaunchedEffect(shaderAnimationSpeed) {
+                                        if (speedSliderState.value != shaderAnimationSpeed) {
+                                            speedSliderState.value = shaderAnimationSpeed
+                                        }
+                                    }
+
+                                    Surface(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 1.dp),
+                                        shape = RoundedCornerShape(4.dp),
+                                        color = cardBgColor,
+                                        tonalElevation = if (hasBlurBackground) 0.dp else 1.dp
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 20.dp, vertical = 14.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "Grano fílmico",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = "${(shaderFilmGrainIntensity * 100).roundToInt()}%",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                            Slider(
+                                                state = grainSliderState,
+                                                onValueChange = { raw ->
+                                                    val clamped = raw.coerceIn(0f, 1f)
+                                                    shaderFilmGrainIntensity = clamped
+                                                    settingsManager.shaderFilmGrainIntensity = clamped
+                                                },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                colors = SliderDefaults.colors(
+                                                    thumbColor = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.primary,
+                                                    activeTrackColor = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.primary,
+                                                    inactiveTrackColor = if (hasBlurBackground) Color.White.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceVariant
+                                                )
+                                            )
+
+                                            Spacer(modifier = Modifier.height(6.dp))
+
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "Velocidad de animación",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = String.format(Locale.US, "%.2fx", shaderAnimationSpeed),
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                            Slider(
+                                                state = speedSliderState,
+                                                onValueChange = { raw ->
+                                                    val clamped = raw.coerceIn(0.35f, 1.8f)
+                                                    shaderAnimationSpeed = clamped
+                                                    settingsManager.shaderAnimationSpeed = clamped
+                                                },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                colors = SliderDefaults.colors(
+                                                    thumbColor = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.primary,
+                                                    activeTrackColor = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.primary,
+                                                    inactiveTrackColor = if (hasBlurBackground) Color.White.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceVariant
+                                                )
+                                            )
+                                        }
+                                    }
+
+                                    SettingsPreferenceItem(
+                                        headlineText = "Reactivo al audio",
+                                        supportingText = "El fondo pulsa y acelera suavemente con el ritmo de la música",
+                                        icon = Icons.Default.GraphicEq,
+                                        position = SectionPosition.LAST,
+                                        trailingContent = {
+                                            BouncySwitch(
+                                                checked = shaderAudioReactive,
+                                                onCheckedChange = {
+                                                    shaderAudioReactive = it
+                                                    settingsManager.shaderAudioReactive = it
+                                                },
+                                                thumbContent = {
+                                                    Icon(
+                                                        imageVector = if (shaderAudioReactive) Icons.Default.Check else Icons.Default.Close,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(SwitchDefaults.IconSize)
+                                                    )
+                                                }
+                                            )
+                                        }
                                     )
                                 }
                             }
                         }
-
-                        Spacer(modifier = Modifier.height(10.dp))
                     }
                 }
-            }
 
                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -617,7 +914,7 @@ fun PlayerCustomizationScreen(
                             .fillMaxWidth()
                             .padding(vertical = 1.dp),
                         shape = RoundedCornerShape(28.dp),
-                        color = if (hasBlurBackground) (if (isDarkTheme) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.22f)) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        color = cardBgColor,
                         tonalElevation = if (hasBlurBackground) 0.dp else 1.dp
                     ) {
                         Row(
@@ -800,7 +1097,7 @@ fun PlayerCustomizationScreen(
                     Surface(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp),
                         shape = RoundedCornerShape(28.dp),
-                        color = if (hasBlurBackground) (if (isDarkTheme) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.22f)) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        color = cardBgColor,
                         tonalElevation = if (hasBlurBackground) 0.dp else 1.dp
                     ) {
                         Column(modifier = Modifier.padding(20.dp)) {
@@ -922,7 +1219,7 @@ fun PlayerCustomizationScreen(
                             .fillMaxWidth()
                             .padding(vertical = 1.dp),
                         shape = RoundedCornerShape(28.dp),
-                        color = if (hasBlurBackground) (if (isDarkTheme) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.22f)) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        color = cardBgColor,
                         tonalElevation = if (hasBlurBackground) 0.dp else 1.dp
                     ) {
                         Row(
@@ -1121,7 +1418,7 @@ fun PlayerCustomizationScreen(
                     Surface(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp),
                         shape = RoundedCornerShape(28.dp),
-                        color = if (hasBlurBackground) (if (isDarkTheme) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.22f)) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        color = cardBgColor,
                         tonalElevation = if (hasBlurBackground) 0.dp else 1.dp
                     ) {
                         Row(
@@ -1236,7 +1533,7 @@ fun PlayerCustomizationScreen(
                                 .fillMaxWidth()
                                 .padding(vertical = 1.dp),
                             shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp),
-                            color = if (hasBlurBackground) (if (isDarkTheme) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.22f)) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            color = cardBgColor,
                             tonalElevation = if (hasBlurBackground) 0.dp else 1.dp
                         ) {
                             Column(modifier = Modifier.padding(20.dp)) {
