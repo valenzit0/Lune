@@ -1,5 +1,6 @@
 package com.demonlab.lune.ui.activities
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -110,6 +111,21 @@ fun PlayerCustomizationScreen(
     var coverScale by remember { mutableFloatStateOf(settingsManager.coverScale) }
     var coverSpin by remember { mutableStateOf(settingsManager.coverSpin) }
     var coverVinylEffect by remember { mutableStateOf(settingsManager.coverVinylEffect) }
+    var physicalCoverStyle by remember { mutableIntStateOf(settingsManager.physicalCoverStyle) }
+    var jewelCaseGyroEnabled by remember { mutableStateOf(settingsManager.jewelCaseGyroEnabled) }
+    var vinylScrubEnabled by remember { mutableStateOf(settingsManager.vinylScrubEnabled) }
+    var previewIsPlaying by remember { mutableStateOf(true) }
+    var previewProgress by remember { mutableFloatStateOf(0.42f) }
+
+    // Avance suave de progreso en el preview para ver girar los carretes del casete en vivo
+    LaunchedEffect(previewIsPlaying, physicalCoverStyle) {
+        if (physicalCoverStyle == SettingsManager.PHYSICAL_COVER_CASSETTE && previewIsPlaying) {
+            while (true) {
+                delay(200L)
+                previewProgress = (previewProgress + 0.004f).let { if (it > 1f) 0f else it }
+            }
+        }
+    }
 
     var progressBarStyle by remember { mutableIntStateOf(settingsManager.progressBarStyle) }
 
