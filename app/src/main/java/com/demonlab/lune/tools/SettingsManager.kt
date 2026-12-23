@@ -389,8 +389,6 @@ class SettingsManager(context: Context) {
         get() = prefs.getString("last_category", "") ?: ""
         set(value) = prefs.edit().putString("last_category", value).apply()
 
-
-
     var activeCategory: String
         get() = prefs.getString("active_category", "") ?: ""
         set(value) = prefs.edit().putString("active_category", value).apply()
@@ -406,7 +404,7 @@ class SettingsManager(context: Context) {
     var isCinematicPlayerEnabled: Boolean
         get() = prefs.getBoolean("is_cinematic_player_enabled", false)
         set(value) = prefs.edit().putBoolean("is_cinematic_player_enabled", value).apply()
-        
+
     var isHapticVibrationEnabled: Boolean
         get() = prefs.getBoolean("is_haptic_vibration_enabled", true)
         set(value) = prefs.edit().putBoolean("is_haptic_vibration_enabled", value).apply()
@@ -542,7 +540,7 @@ class SettingsManager(context: Context) {
     var musicFolderUri: String?
         get() = prefs.getString("music_folder_uri", null)
         set(value) = prefs.edit().putString("music_folder_uri", value).apply()
-        
+
     var isInitialFolderScanPending: Boolean
         get() = prefs.getBoolean("is_initial_folder_scan_pending", false)
         set(value) = prefs.edit().putBoolean("is_initial_folder_scan_pending", value).apply()
@@ -661,6 +659,42 @@ class SettingsManager(context: Context) {
         set(value) {
             _isPlayerGradientBackgroundEnabled.value = value
             prefs.edit().putBoolean("is_player_gradient_background_enabled", value).apply()
+        }
+
+    // Motor generativo AGSL (0 = Clásico, 1 = Mesh Gradient, 2 = Vidrio Esmerilado + Film Grain, 3 = Aurora Reactiva)
+    private val _playerShaderStyle = mutableIntStateOf(prefs.getInt("player_shader_style", 0))
+    var playerShaderStyle: Int
+        get() = _playerShaderStyle.intValue
+        set(value) {
+            val clamped = value.coerceIn(0, 3)
+            _playerShaderStyle.intValue = clamped
+            prefs.edit().putInt("player_shader_style", clamped).apply()
+        }
+
+    private val _shaderFilmGrainIntensity = mutableFloatStateOf(prefs.getFloat("shader_film_grain_intensity", 0.40f))
+    var shaderFilmGrainIntensity: Float
+        get() = _shaderFilmGrainIntensity.floatValue
+        set(value) {
+            val clamped = value.coerceIn(0f, 1f)
+            _shaderFilmGrainIntensity.floatValue = clamped
+            prefs.edit().putFloat("shader_film_grain_intensity", clamped).apply()
+        }
+
+    private val _shaderAnimationSpeed = mutableFloatStateOf(prefs.getFloat("shader_animation_speed", 1.0f))
+    var shaderAnimationSpeed: Float
+        get() = _shaderAnimationSpeed.floatValue
+        set(value) {
+            val clamped = value.coerceIn(0.35f, 1.8f)
+            _shaderAnimationSpeed.floatValue = clamped
+            prefs.edit().putFloat("shader_animation_speed", clamped).apply()
+        }
+
+    private val _shaderAudioReactive = mutableStateOf(prefs.getBoolean("shader_audio_reactive", true))
+    var shaderAudioReactive: Boolean
+        get() = _shaderAudioReactive.value
+        set(value) {
+            _shaderAudioReactive.value = value
+            prefs.edit().putBoolean("shader_audio_reactive", value).apply()
         }
 
     private val _useQuickPlayer = mutableStateOf(prefs.getBoolean("use_quick_player", true))
