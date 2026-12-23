@@ -89,12 +89,16 @@ object ListeningTracker {
         resetTrackLocked()
     }
 
-    fun getSummary(context: Context, sinceMs: Long): WrappedSummary {
+    fun getSummary(
+        context: Context,
+        sinceMs: Long,
+        untilMs: Long = Long.MAX_VALUE
+    ): WrappedSummary {
         init(context)
         val cachedSongs = runCatching {
             MusicProvider(context.applicationContext).getCachedSongs()
         }.getOrDefault(emptyList())
-        return db?.getSummary(sinceMs, cachedSongs)
+        return db?.getSummary(sinceMs, untilMs, cachedSongs)
             ?: WrappedSummary(0L, 0, 0, emptyList(), emptyList())
     }
 
