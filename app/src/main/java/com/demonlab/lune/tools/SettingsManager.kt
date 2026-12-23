@@ -837,6 +837,11 @@ class SettingsManager(context: Context) {
     }
 
     companion object {
+        const val PHYSICAL_COVER_NONE = 0
+        const val PHYSICAL_COVER_VINYL = 1
+        const val PHYSICAL_COVER_JEWEL_CASE = 2
+        const val PHYSICAL_COVER_CASSETTE = 3
+
         @Volatile
         private var INSTANCE: SettingsManager? = null
 
