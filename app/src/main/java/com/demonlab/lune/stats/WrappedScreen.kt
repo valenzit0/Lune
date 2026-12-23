@@ -145,11 +145,6 @@ private fun endOfDayMs(year: Int, month: Int, day: Int): Long {
     }.timeInMillis
 }
 
-private fun formatShortDate(ms: Long): String {
-    val fmt = SimpleDateFormat("dd MMM", Locale.getDefault())
-    return fmt.format(Date(ms))
-}
-
 private fun formatFullDate(ms: Long): String {
     val fmt = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault())
     return fmt.format(Date(ms))
@@ -1774,17 +1769,26 @@ private suspend fun loadArtBitmap(context: Context, model: Any?, sizePx: Int): B
         val request = ImageRequest.Builder(context)
             .data(model)
             .size(sizePx, sizePx)
+            .scale(coil.size.Scale.FILL)
+            .precision(coil.size.Precision.INEXACT)
             .allowHardware(false)
             .build()
         val result = context.imageLoader.execute(request)
-        (result as? SuccessResult)?.drawable?.let { drawable ->
-            val bmp = Bitmap.createBitmap(
-                drawable.intrinsicWidth.coerceAtLeast(1),
-                drawable.intrinsicHeight.coerceAtLeast(1),
-                Bitmap.Config.ARGB_8888
-            )
+        val drawable = (result as? SuccessResult)?.drawable ?: return null
+
+        if (drawable is android.graphics.drawable.BitmapDrawable && drawable.bitmap != null) {
+            val source = drawable.bitmap
+            if (source.config == Bitmap.Config.ARGB_8888) {
+                source
+            } else {
+                source.copy(Bitmap.Config.ARGB_8888, false)
+            }
+        } else {
+            val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: sizePx
+            val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: sizePx
+            val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             val canvas = android.graphics.Canvas(bmp)
-            drawable.setBounds(0, 0, canvas.width, canvas.height)
+            drawable.setBounds(0, 0, width, height)
             drawable.draw(canvas)
             bmp
         }
@@ -1796,6 +1800,68 @@ private suspend fun loadArtBitmap(context: Context, model: Any?, sizePx: Int): B
 private fun formatTimestamp(ms: Long): String {
     val fmt = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault())
     return fmt.format(Date(ms))
+}
+
+// -----------------------------------------------------------------------------
+// UTILIDADES DE RECORTE PROPORCIONAL (CENTER-CROP SIN DEFORMAR)
+// -----------------------------------------------------------------------------
+private fun drawBitmapCenterCrop(
+    canvas: android.graphics.Canvas,
+    bitmap: Bitmap,
+    destRect: RectF,
+    paint: Paint
+) {
+    val srcWidth = bitmap.width.toFloat()
+    val srcHeight = bitmap.height.toFloat()
+    val destWidth = destRect.width()
+    val destHeight = destRect.height()
+    if (srcWidth <= 0f || srcHeight <= 0f || destWidth <= 0f || destHeight <= 0f) return
+
+    val srcRatio = srcWidth / srcHeight
+    val destRatio = destWidth / destHeight
+
+    val srcRect = if (srcRatio > destRatio) {
+        val cropWidth = (srcHeight * destRatio).toInt().coerceIn(1, bitmap.width)
+        val left = ((bitmap.width - cropWidth) / 2).coerceAtLeast(0)
+        android.graphics.Rect(left, 0, left + cropWidth, bitmap.height)
+    } else {
+        val cropHeight = (srcWidth / destRatio).toInt().coerceIn(1, bitmap.height)
+        val top = ((bitmap.height - cropHeight) / 2).coerceAtLeast(0)
+        android.graphics.Rect(0, top, bitmap.width, top + cropHeight)
+    }
+
+    canvas.drawBitmap(bitmap, srcRect, destRect, paint)
+}
+
+private fun drawRoundedCoverCenterCrop(
+    canvas: android.graphics.Canvas,
+    bitmap: Bitmap,
+    destRect: RectF,
+    cornerRadius: Float,
+    borderColor: Int? = null,
+    borderWidth: Float = 6f
+) {
+    val clipPath = android.graphics.Path().apply {
+        addRoundRect(destRect, cornerRadius, cornerRadius, android.graphics.Path.Direction.CW)
+    }
+    canvas.save()
+    canvas.clipPath(clipPath)
+    drawBitmapCenterCrop(
+        canvas = canvas,
+        bitmap = bitmap,
+        destRect = destRect,
+        paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    )
+    canvas.restore()
+
+    if (borderColor != null && borderWidth > 0f) {
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = borderWidth
+            color = borderColor
+        }
+        canvas.drawRoundRect(destRect, cornerRadius, cornerRadius, borderPaint)
+    }
 }
 
 // -----------------------------------------------------------------------------
@@ -1915,21 +1981,14 @@ private fun renderWrappedPosterBitmap(
     canvas.drawText(rangeLabel.uppercase(), 86f, 215f, pillPaint)
 
     if (coverBitmap != null) {
-        val coverRect = RectF(240f, 270f, 840f, 870f)
-        val path = android.graphics.Path().apply {
-            addRoundRect(coverRect, 56f, 56f, android.graphics.Path.Direction.CW)
-        }
-        canvas.save()
-        canvas.clipPath(path)
-        canvas.drawBitmap(coverBitmap, null, coverRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-        canvas.restore()
-
-        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 6f
-            color = accentColor
-        }
-        canvas.drawRoundRect(coverRect, 56f, 56f, borderPaint)
+        drawRoundedCoverCenterCrop(
+            canvas = canvas,
+            bitmap = coverBitmap,
+            destRect = RectF(240f, 270f, 840f, 870f),
+            cornerRadius = 56f,
+            borderColor = accentColor,
+            borderWidth = 6f
+        )
     }
 
     val totalMin = (data.totalMs / 60_000L).coerceAtLeast(1)
