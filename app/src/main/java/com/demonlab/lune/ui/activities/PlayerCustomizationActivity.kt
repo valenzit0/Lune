@@ -610,36 +610,40 @@ fun PlayerCustomizationScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Section: Cover Shape
-                SettingsSection(title = stringResource(R.string.cover_shape_title)) {
+                // Section: Carátula física interactiva (Fase 1B)
+                SettingsSection(title = "Carátula física interactiva") {
                     Surface(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 1.dp),
                         shape = RoundedCornerShape(28.dp),
                         color = if (hasBlurBackground) (if (isDarkTheme) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.22f)) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                         tonalElevation = if (hasBlurBackground) 0.dp else 1.dp
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(20.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 18.dp),
                             horizontalArrangement = Arrangement.SpaceEvenly,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            val shapes = listOf(
-                                0 to (stringResource(R.string.shape_default) to RoundedCornerShape(12.dp)),
-                                1 to (stringResource(R.string.shape_square) to RoundedCornerShape(0.dp)),
-                                2 to (stringResource(R.string.shape_circular) to CircleShape)
+                            val physicalModes = listOf(
+                                Triple(SettingsManager.PHYSICAL_COVER_NONE, "Estándar", Icons.Default.CropSquare),
+                                Triple(SettingsManager.PHYSICAL_COVER_VINYL, "Vinilo", Icons.Default.Album),
+                                Triple(SettingsManager.PHYSICAL_COVER_JEWEL_CASE, "Estuche CD", Icons.Default.DiscFull),
+                                Triple(SettingsManager.PHYSICAL_COVER_CASSETTE, "Casete", Icons.Default.LibraryMusic)
                             )
 
-                            shapes.forEach { (index, data) ->
-                                val (label, shape) = data
-                                val isSelected = coverShape == index
-
+                            physicalModes.forEach { (mode, label, icon) ->
+                                val isSelected = physicalCoverStyle == mode
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier
+                                        .weight(1f)
                                         .bounceClick()
                                         .clickable {
-                                            coverShape = index
-                                            settingsManager.coverShape = index
+                                            physicalCoverStyle = mode
+                                            settingsManager.physicalCoverStyle = mode
                                         }
                                 ) {
                                     Surface(
@@ -649,27 +653,139 @@ fun PlayerCustomizationScreen(
                                         } else {
                                             if (hasBlurBackground) Color.White.copy(alpha = 0.10f) else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
                                         },
-                                        border = BorderStroke(2.dp, if (isSelected) (if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.primary) else Color.Transparent),
-                                        modifier = Modifier.size(72.dp)
+                                        border = BorderStroke(
+                                            2.dp,
+                                            if (isSelected) (if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.primary) else Color.Transparent
+                                        ),
+                                        modifier = Modifier.size(60.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                            Surface(
-                                                shape = shape,
-                                                color = if (isSelected) {
+                                            Icon(
+                                                imageVector = icon,
+                                                contentDescription = label,
+                                                tint = if (isSelected) {
                                                     if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.primary
                                                 } else {
-                                                    if (hasBlurBackground) Color.White.copy(alpha = 0.6f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                                    if (hasBlurBackground) Color.White.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                                                 },
-                                                modifier = Modifier.size(36.dp)
-                                            ) {}
+                                                modifier = Modifier.size(28.dp)
+                                            )
                                         }
                                     }
-                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Spacer(modifier = Modifier.height(6.dp))
                                     Text(
                                         text = label,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isSelected) (if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.primary) else (if (hasBlurBackground) Color.White.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant)
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        color = if (isSelected) {
+                                            if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.primary
+                                        } else {
+                                            if (hasBlurBackground) Color.White.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Opciones contextuales según el formato físico activo
+                AnimatedVisibility(
+                    visible = physicalCoverStyle != SettingsManager.PHYSICAL_COVER_NONE,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Column {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        when (physicalCoverStyle) {
+                            SettingsManager.PHYSICAL_COVER_VINYL -> {
+                                SettingsSection(title = "Opciones del vinilo") {
+                                    SettingsPreferenceItem(
+                                        headlineText = stringResource(R.string.cover_spin),
+                                        supportingText = "Gira al reproducir y frena con inercia al pausar",
+                                        icon = Icons.Default.Refresh,
+                                        position = SectionPosition.FIRST,
+                                        trailingContent = {
+                                            BouncySwitch(
+                                                checked = coverSpin,
+                                                onCheckedChange = {
+                                                    coverSpin = it
+                                                    settingsManager.coverSpin = it
+                                                },
+                                                thumbContent = {
+                                                    Icon(
+                                                        imageVector = if (coverSpin) Icons.Default.Check else Icons.Default.Close,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(SwitchDefaults.IconSize)
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    )
+                                    SettingsPreferenceItem(
+                                        headlineText = "Arrastrar vinilo para buscar",
+                                        supportingText = "Girá el disco con el dedo para adelantar o retroceder",
+                                        icon = Icons.Default.TouchApp,
+                                        position = SectionPosition.LAST,
+                                        trailingContent = {
+                                            BouncySwitch(
+                                                checked = vinylScrubEnabled,
+                                                onCheckedChange = {
+                                                    vinylScrubEnabled = it
+                                                    settingsManager.vinylScrubEnabled = it
+                                                },
+                                                thumbContent = {
+                                                    Icon(
+                                                        imageVector = if (vinylScrubEnabled) Icons.Default.Check else Icons.Default.Close,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(SwitchDefaults.IconSize)
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+
+                            SettingsManager.PHYSICAL_COVER_JEWEL_CASE -> {
+                                SettingsSection(title = "Opciones del estuche CD") {
+                                    SettingsPreferenceItem(
+                                        headlineText = "Reflejo y parallax con giroscopio",
+                                        supportingText = "Reacciona al inclinar el teléfono (sensor de baja frecuencia)",
+                                        icon = Icons.Default.ScreenRotation,
+                                        position = SectionPosition.SINGLE,
+                                        trailingContent = {
+                                            BouncySwitch(
+                                                checked = jewelCaseGyroEnabled,
+                                                onCheckedChange = {
+                                                    jewelCaseGyroEnabled = it
+                                                    settingsManager.jewelCaseGyroEnabled = it
+                                                },
+                                                thumbContent = {
+                                                    Icon(
+                                                        imageVector = if (jewelCaseGyroEnabled) Icons.Default.Check else Icons.Default.Close,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(SwitchDefaults.IconSize)
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+
+                            SettingsManager.PHYSICAL_COVER_CASSETTE -> {
+                                SettingsSection(title = "Opciones del casete") {
+                                    SettingsPreferenceItem(
+                                        headlineText = "Fuente de la etiqueta manuscrita",
+                                        supportingText = "Usa la tipografía elegida en Fuentes (tocar para cambiar)",
+                                        icon = Icons.Default.FontDownload,
+                                        position = SectionPosition.SINGLE,
+                                        onClick = {
+                                            context.startActivity(Intent(context, FontCustomizationActivity::class.java))
+                                        }
                                     )
                                 }
                             }
