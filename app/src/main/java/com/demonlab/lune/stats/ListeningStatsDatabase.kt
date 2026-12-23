@@ -71,6 +71,70 @@ class ListeningStatsDatabase(context: Context) :
         writableDatabase.insert("listen_events", null, values)
     }
 
+    fun getAllEvents(): List<ListeningEvent> {
+        val list = mutableListOf<ListeningEvent>()
+        readableDatabase.rawQuery(
+            """
+            SELECT track_id, title, artist, album, started_at_ms, duration_ms
+            FROM listen_events
+            ORDER BY started_at_ms ASC
+            """.trimIndent(),
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                list.add(
+                    ListeningEvent(
+                        trackId = c.getString(0) ?: "",
+                        title = c.getString(1) ?: "",
+                        artist = c.getString(2) ?: "Desconocido",
+                        album = c.getString(3) ?: "",
+                        startedAtMs = c.getLong(4),
+                        durationMs = c.getLong(5)
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    fun importEvents(events: List<ListeningEvent>): Int {
+        if (events.isEmpty()) return 0
+        val db = writableDatabase
+        var inserted = 0
+        db.beginTransaction()
+        try {
+            for (event in events) {
+                if (event.durationMs < 5_000L) continue
+                val exists = db.rawQuery(
+                    """
+                    SELECT 1 FROM listen_events
+                    WHERE track_id = ? AND started_at_ms = ? AND duration_ms = ?
+                    LIMIT 1
+                    """.trimIndent(),
+                    arrayOf(event.trackId, event.startedAtMs.toString(), event.durationMs.toString())
+                ).use { it.moveToFirst() }
+
+                if (!exists) {
+                    val values = ContentValues().apply {
+                        put("track_id", event.trackId)
+                        put("title", event.title)
+                        put("artist", event.artist.ifBlank { "Desconocido" })
+                        put("album", event.album)
+                        put("started_at_ms", event.startedAtMs)
+                        put("duration_ms", event.durationMs)
+                    }
+                    if (db.insert("listen_events", null, values) != -1L) {
+                        inserted++
+                    }
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return inserted
+    }
+
     fun getSummary(sinceMs: Long, cachedSongs: List<Song> = emptyList()): WrappedSummary {
         val db = readableDatabase
         val args = arrayOf(sinceMs.toString())
@@ -122,6 +186,7 @@ class ListeningStatsDatabase(context: Context) :
             }
         }
 
+        // Top Canciones ordenado por CANTIDAD DE REPRODUCCIONES (y desempate por tiempo)
         val topSongs = mutableListOf<RankedStat>()
         db.rawQuery(
             """
@@ -129,7 +194,7 @@ class ListeningStatsDatabase(context: Context) :
             FROM listen_events
             WHERE started_at_ms >= ?
             GROUP BY track_id, title, artist
-            ORDER BY total_ms DESC
+            ORDER BY plays DESC, total_ms DESC
             LIMIT 5
             """.trimIndent(),
             args
@@ -161,7 +226,7 @@ class ListeningStatsDatabase(context: Context) :
             FROM listen_events
             WHERE started_at_ms >= ?
             GROUP BY artist
-            ORDER BY total_ms DESC
+            ORDER BY plays DESC, total_ms DESC
             LIMIT 5
             """.trimIndent(),
             args
@@ -189,7 +254,7 @@ class ListeningStatsDatabase(context: Context) :
               AND LOWER(TRIM(album)) != '<unknown>'
               AND LOWER(TRIM(album)) != 'unknown'
             GROUP BY album, artist
-            ORDER BY total_ms DESC
+            ORDER BY plays DESC, total_ms DESC
             LIMIT 5
             """.trimIndent(),
             args
@@ -246,14 +311,14 @@ class ListeningStatsDatabase(context: Context) :
             }
         }
 
-        val topGenres = genreMsMap.entries
-            .sortedByDescending { it.value }
+        val topGenres = genrePlaysMap.entries
+            .sortedWith(compareByDescending> { it.value }.thenByDescending { genreMsMap[it.key] ?: 0L })
             .take(5)
-            .map { (genre, ms) ->
+            .map { (genre, plays) ->
                 RankedStat(
                     label = genre,
-                    totalMs = ms,
-                    plays = genrePlaysMap[genre] ?: 1
+                    totalMs = genreMsMap[genre] ?: 0L,
+                    plays = plays
                 )
             }
 
