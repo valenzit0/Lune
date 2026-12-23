@@ -256,6 +256,13 @@ private fun QuickPlayerDialogScreen(
         isDarkTheme
     )
 
+    val totalDurationMs = if (song != null && song.duration > 0) {
+        song.duration
+    } else {
+        playbackManager.duration().toLong().coerceAtLeast(0L)
+    }
+    val displayProgress = if (isDragging) dragProgress else currentProgress
+
     // Animated entrance
     var isVisible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -405,11 +412,12 @@ private fun QuickPlayerDialogScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(16.dp)
                             ) {
-                                // Cover Art respecting customization settings
+                                // Cover Art respecting customization & physical cover settings
                                 val coverShape = settingsManager.coverShape
                                 val coverScale = settingsManager.coverScale
                                 val coverSpin = settingsManager.coverSpin
                                 val coverVinylEffect = settingsManager.coverVinylEffect
+                                val physicalCoverStyle = settingsManager.physicalCoverStyle
 
                                 val activeShape = when (coverShape) {
                                     1 -> RoundedCornerShape(0.dp)
@@ -427,34 +435,103 @@ private fun QuickPlayerDialogScreen(
                                     modifier = Modifier
                                         .size(76.dp)
                                         .scale(coverScale.coerceIn(0.6f, 1.4f))
-                                        .shadow(
-                                            elevation = if (isVinylActive) 8.dp else 6.dp,
-                                            shape = activeShape
+                                        .then(
+                                            if (physicalCoverStyle == SettingsManager.PHYSICAL_COVER_NONE) {
+                                                Modifier.shadow(
+                                                    elevation = if (isVinylActive) 8.dp else 6.dp,
+                                                    shape = activeShape
+                                                )
+                                            } else {
+                                                Modifier
+                                            }
                                         ),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    if (isVinylActive) {
-                                        VinylRecordAsyncCover(
-                                            model = artModel,
-                                            rotation = if (isSpinActive) spinRotation else 0f,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    } else {
-                                        Surface(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .rotate(if (isSpinActive) spinRotation else 0f),
-                                            shape = activeShape,
-                                            color = MaterialTheme.colorScheme.surfaceVariant,
-                                            tonalElevation = if (hasBlur) 0.dp else 4.dp
-                                        ) {
-                                            SongCoverImage(
-                                                coverUrl = artModel,
-                                                contentDescription = song?.title,
-                                                modifier = Modifier.fillMaxSize(),
-                                                shape = activeShape,
-                                                iconScale = 0.65f
-                                            )
+                                    when (physicalCoverStyle) {
+                                        SettingsManager.PHYSICAL_COVER_VINYL -> {
+                                            InteractiveVinylCover(
+                                                isPlaying = isPlaying,
+                                                progress = displayProgress,
+                                                durationMs = totalDurationMs.coerceAtLeast(180_000L),
+                                                onScrubProgress = {},
+                                                spinEnabled = coverSpin,
+                                                scrubEnabled = false,
+                                                showTonearm = false,
+                                                compact = true,
+                                                modifier = Modifier.fillMaxSize()
+                                            ) {
+                                                SongCoverImage(
+                                                    coverUrl = artModel,
+                                                    contentDescription = song?.title,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    shape = CircleShape,
+                                                    iconScale = 0.65f
+                                                )
+                                            }
+                                        }
+
+                                        SettingsManager.PHYSICAL_COVER_JEWEL_CASE -> {
+                                            JewelCaseCover(
+                                                gyroEnabled = false,
+                                                compact = true,
+                                                modifier = Modifier.fillMaxSize()
+                                            ) {
+                                                SongCoverImage(
+                                                    coverUrl = artModel,
+                                                    contentDescription = song?.title,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    shape = RoundedCornerShape(0.dp),
+                                                    iconScale = 0.65f
+                                                )
+                                            }
+                                        }
+
+                                        SettingsManager.PHYSICAL_COVER_CASSETTE -> {
+                                            RetroCassetteCover(
+                                                title = song?.title ?: "",
+                                                artist = song?.artist ?: "",
+                                                progress = displayProgress,
+                                                durationMs = totalDurationMs.coerceAtLeast(30_000L),
+                                                labelFontFamily = settingsManager.resolveFontFamily(),
+                                                accentColor = activePrimary,
+                                                compact = true,
+                                                modifier = Modifier.fillMaxSize()
+                                            ) {
+                                                SongCoverImage(
+                                                    coverUrl = artModel,
+                                                    contentDescription = song?.title,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    shape = RoundedCornerShape(2.dp),
+                                                    iconScale = 0.65f
+                                                )
+                                            }
+                                        }
+
+                                        else -> {
+                                            if (isVinylActive) {
+                                                VinylRecordAsyncCover(
+                                                    model = artModel,
+                                                    rotation = if (isSpinActive) spinRotation else 0f,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            } else {
+                                                Surface(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .rotate(if (isSpinActive) spinRotation else 0f),
+                                                    shape = activeShape,
+                                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                                    tonalElevation = if (hasBlur) 0.dp else 4.dp
+                                                ) {
+                                                    SongCoverImage(
+                                                        coverUrl = artModel,
+                                                        contentDescription = song?.title,
+                                                        modifier = Modifier.fillMaxSize(),
+                                                        shape = activeShape,
+                                                        iconScale = 0.65f
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -538,13 +615,6 @@ private fun QuickPlayerDialogScreen(
                             Spacer(modifier = Modifier.height(14.dp))
 
                             // 3. Progress Slider & Timestamps
-                            val totalDurationMs = if (song != null && song.duration > 0) {
-                                song.duration
-                            } else {
-                                playbackManager.duration().toLong().coerceAtLeast(0L)
-                            }
-                            val displayProgress = if (isDragging) dragProgress else currentProgress
-
                             val sliderState = remember { SliderState(displayProgress.coerceIn(0f, 1f)) }
                             LaunchedEffect(displayProgress) {
                                 if (!isDragging) {
