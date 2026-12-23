@@ -3,10 +3,13 @@ package com.demonlab.lune.stats
 import android.content.Context
 import android.os.SystemClock
 import com.demonlab.lune.tools.MusicProvider
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
 import java.util.concurrent.Executors
 
 object ListeningTracker {
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val gson = Gson()
 
     @Volatile
     private var appContext: Context? = null
@@ -93,6 +96,27 @@ object ListeningTracker {
         }.getOrDefault(emptyList())
         return db?.getSummary(sinceMs, cachedSongs)
             ?: WrappedSummary(0L, 0, 0, emptyList(), emptyList())
+    }
+
+    fun clearAll(context: Context) {
+        init(context)
+        synchronized(this) {
+            resetTrackLocked()
+        }
+        db?.clearAll()
+    }
+
+    fun exportToJson(context: Context): String {
+        init(context)
+        val events = db?.getAllEvents() ?: emptyList()
+        return gson.toJson(events)
+    }
+
+    fun importFromJson(context: Context, json: String): Int {
+        init(context)
+        val type = object : TypeToken<List<ListeningEvent>>() {}.type
+        val events: List<ListeningEvent> = gson.fromJson(json, type) ?: emptyList()
+        return db?.importEvents(events) ?: 0
     }
 
     private fun flushLocked(nowElapsed: Long) {
