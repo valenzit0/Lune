@@ -135,9 +135,13 @@ class ListeningStatsDatabase(context: Context) :
         return inserted
     }
 
-    fun getSummary(sinceMs: Long, cachedSongs: List<Song> = emptyList()): WrappedSummary {
+    fun getSummary(
+        sinceMs: Long,
+        untilMs: Long = Long.MAX_VALUE,
+        cachedSongs: List<Song> = emptyList()
+    ): WrappedSummary {
         val db = readableDatabase
-        val args = arrayOf(sinceMs.toString())
+        val args = arrayOf(sinceMs.toString(), untilMs.toString())
 
         val songsById = cachedSongs.associateBy { it.id.toString() }
         val songsByTitleArtist = cachedSongs.associateBy {
@@ -175,7 +179,7 @@ class ListeningStatsDatabase(context: Context) :
             """
             SELECT COALESCE(SUM(duration_ms), 0), COUNT(*), COUNT(DISTINCT track_id)
             FROM listen_events
-            WHERE started_at_ms >= ?
+            WHERE started_at_ms >= ? AND started_at_ms <= ?
             """.trimIndent(),
             args
         ).use { c ->
@@ -186,13 +190,12 @@ class ListeningStatsDatabase(context: Context) :
             }
         }
 
-        // Top Canciones ordenado por CANTIDAD DE REPRODUCCIONES (y desempate por tiempo)
         val topSongs = mutableListOf<RankedStat>()
         db.rawQuery(
             """
             SELECT track_id, title, artist, SUM(duration_ms) AS total_ms, COUNT(*) AS plays
             FROM listen_events
-            WHERE started_at_ms >= ?
+            WHERE started_at_ms >= ? AND started_at_ms <= ?
             GROUP BY track_id, title, artist
             ORDER BY plays DESC, total_ms DESC
             LIMIT 5
@@ -224,7 +227,7 @@ class ListeningStatsDatabase(context: Context) :
             """
             SELECT artist, SUM(duration_ms) AS total_ms, COUNT(*) AS plays
             FROM listen_events
-            WHERE started_at_ms >= ?
+            WHERE started_at_ms >= ? AND started_at_ms <= ?
             GROUP BY artist
             ORDER BY plays DESC, total_ms DESC
             LIMIT 5
@@ -249,7 +252,7 @@ class ListeningStatsDatabase(context: Context) :
             """
             SELECT album, artist, SUM(duration_ms) AS total_ms, COUNT(*) AS plays
             FROM listen_events
-            WHERE started_at_ms >= ?
+            WHERE started_at_ms >= ? AND started_at_ms <= ?
               AND TRIM(album) != ''
               AND LOWER(TRIM(album)) != '<unknown>'
               AND LOWER(TRIM(album)) != 'unknown'
@@ -284,7 +287,7 @@ class ListeningStatsDatabase(context: Context) :
             """
             SELECT track_id, title, artist, started_at_ms, duration_ms
             FROM listen_events
-            WHERE started_at_ms >= ?
+            WHERE started_at_ms >= ? AND started_at_ms <= ?
             """.trimIndent(),
             args
         ).use { c ->
