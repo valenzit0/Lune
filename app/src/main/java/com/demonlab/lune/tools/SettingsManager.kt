@@ -605,12 +605,37 @@ class SettingsManager(context: Context) {
             prefs.edit().putBoolean("cover_spin", value).apply()
         }
 
-    private val _coverVinylEffect = mutableStateOf(prefs.getBoolean("cover_vinyl_effect", false))
-    var coverVinylEffect: Boolean
-        get() = _coverVinylEffect.value
+    private val _physicalCoverStyle = mutableIntStateOf(
+        if (prefs.contains("physical_cover_style")) {
+            prefs.getInt("physical_cover_style", PHYSICAL_COVER_NONE)
+        } else if (prefs.getBoolean("cover_vinyl_effect", false) && prefs.getInt("cover_shape", 0) == 2) {
+            PHYSICAL_COVER_VINYL
+        } else {
+            PHYSICAL_COVER_NONE
+        }
+    )
+    var physicalCoverStyle: Int
+        get() = _physicalCoverStyle.intValue
         set(value) {
-            _coverVinylEffect.value = value
-            prefs.edit().putBoolean("cover_vinyl_effect", value).apply()
+            val clamped = value.coerceIn(PHYSICAL_COVER_NONE, PHYSICAL_COVER_CASSETTE)
+            _physicalCoverStyle.intValue = clamped
+            prefs.edit().putInt("physical_cover_style", clamped).apply()
+        }
+
+    private val _jewelCaseGyroEnabled = mutableStateOf(prefs.getBoolean("jewel_case_gyro_enabled", true))
+    var jewelCaseGyroEnabled: Boolean
+        get() = _jewelCaseGyroEnabled.value
+        set(value) {
+            _jewelCaseGyroEnabled.value = value
+            prefs.edit().putBoolean("jewel_case_gyro_enabled", value).apply()
+        }
+
+    private val _vinylScrubEnabled = mutableStateOf(prefs.getBoolean("vinyl_scrub_enabled", true))
+    var vinylScrubEnabled: Boolean
+        get() = _vinylScrubEnabled.value
+        set(value) {
+            _vinylScrubEnabled.value = value
+            prefs.edit().putBoolean("vinyl_scrub_enabled", value).apply()
         }
 
     private val _controlsIconStyle = mutableStateOf(prefs.getInt("controls_icon_style", 0))
