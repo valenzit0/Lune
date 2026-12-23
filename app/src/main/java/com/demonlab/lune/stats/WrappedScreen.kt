@@ -1,6 +1,7 @@
 @file:Suppress("DEPRECATION")
 package com.demonlab.lune.stats
 
+import android.app.DatePickerDialog
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -46,6 +47,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.MoreVert
@@ -77,6 +79,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -86,7 +89,8 @@ private enum class StatsRange(val label: String, val millisBack: Long?) {
     WEEK("7D", TimeUnit.DAYS.toMillis(7)),
     MONTH("30D", TimeUnit.DAYS.toMillis(30)),
     YEAR("1 Año", TimeUnit.DAYS.toMillis(365)),
-    ALL("Todo", null)
+    ALL("Todo", null),
+    CUSTOM("Fechas", null)
 }
 
 private val SlideGradients = listOf(
@@ -107,6 +111,63 @@ private val SlideAccents = listOf(
     Color(0xFFA78BFA)
 )
 
+private fun startOfDayMs(millis: Long): Long {
+    return Calendar.getInstance().apply {
+        timeInMillis = millis
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+}
+
+private fun endOfDayMs(millis: Long): Long {
+    return Calendar.getInstance().apply {
+        timeInMillis = millis
+        set(Calendar.HOUR_OF_DAY, 23)
+        set(Calendar.MINUTE, 59)
+        set(Calendar.SECOND, 59)
+        set(Calendar.MILLISECOND, 999)
+    }.timeInMillis
+}
+
+private fun startOfDayMs(year: Int, month: Int, day: Int): Long {
+    return Calendar.getInstance().apply {
+        set(year, month, day, 0, 0, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+}
+
+private fun endOfDayMs(year: Int, month: Int, day: Int): Long {
+    return Calendar.getInstance().apply {
+        set(year, month, day, 23, 59, 59)
+        set(Calendar.MILLISECOND, 999)
+    }.timeInMillis
+}
+
+private fun formatShortDate(ms: Long): String {
+    val fmt = SimpleDateFormat("dd MMM", Locale.getDefault())
+    return fmt.format(Date(ms))
+}
+
+private fun formatFullDate(ms: Long): String {
+    val fmt = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault())
+    return fmt.format(Date(ms))
+}
+
+private fun formatRangeLabel(startMs: Long, endMs: Long): String {
+    val startCal = Calendar.getInstance().apply { timeInMillis = startMs }
+    val endCal = Calendar.getInstance().apply { timeInMillis = endMs }
+    val sameYear = startCal.get(Calendar.YEAR) == endCal.get(Calendar.YEAR)
+    val fmtShort = SimpleDateFormat("dd MMM", Locale.getDefault())
+    val fmtWithYear = SimpleDateFormat("dd MMM yy", Locale.getDefault())
+    return if (sameYear) {
+        "${fmtShort.format(Date(startMs))} - ${fmtShort.format(Date(endMs))}"
+    } else {
+        "${fmtWithYear.format(Date(startMs))} - ${fmtWithYear.format(Date(endMs))}"
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun WrappedScreen(
@@ -117,6 +178,14 @@ fun WrappedScreen(
     val scope = rememberCoroutineScope()
 
     var selectedRange by remember { mutableStateOf(StatsRange.MONTH) }
+    var customStartMs by remember {
+        mutableLongStateOf(startOfDayMs(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(30)))
+    }
+    var customEndMs by remember {
+        mutableLongStateOf(endOfDayMs(System.currentTimeMillis()))
+    }
+    var showDateRangeDialog by remember { mutableStateOf(false) }
+
     var refreshTrigger by remember { mutableIntStateOf(0) }
     var summary by remember { mutableStateOf<WrappedSummary?>(null) }
     var isSharing by remember { mutableStateOf(false) }
@@ -124,6 +193,14 @@ fun WrappedScreen(
     var showResetDialog by remember { mutableStateOf(false) }
 
     val pagerState = rememberPagerState(pageCount = { 6 })
+
+    val activeRangeLabel = remember(selectedRange, customStartMs, customEndMs) {
+        if (selectedRange == StatsRange.CUSTOM) {
+            formatRangeLabel(customStartMs, customEndMs)
+        } else {
+            selectedRange.label
+        }
+    }
 
     // Launcher para EXPORTAR JSON
     val exportLauncher = rememberLauncherForActivityResult(
@@ -181,10 +258,15 @@ fun WrappedScreen(
         }
     }
 
-    LaunchedEffect(selectedRange, refreshTrigger) {
-        val sinceMs = selectedRange.millisBack?.let { System.currentTimeMillis() - it } ?: 0L
+    LaunchedEffect(selectedRange, customStartMs, customEndMs, refreshTrigger) {
+        val (sinceMs, untilMs) = if (selectedRange == StatsRange.CUSTOM) {
+            customStartMs to customEndMs
+        } else {
+            val s = selectedRange.millisBack?.let { System.currentTimeMillis() - it } ?: 0L
+            s to Long.MAX_VALUE
+        }
         summary = withContext(Dispatchers.IO) {
-            ListeningTracker.getSummary(context, sinceMs)
+            ListeningTracker.getSummary(context, sinceMs, untilMs)
         }
     }
 
@@ -203,6 +285,22 @@ fun WrappedScreen(
         ),
         label = "glowScale"
     )
+
+    if (showDateRangeDialog) {
+        CustomDateRangeDialog(
+            initialStartMs = customStartMs,
+            initialEndMs = customEndMs,
+            accent = accent,
+            onDismiss = { showDateRangeDialog = false },
+            onConfirm = { newStart, newEnd ->
+                customStartMs = newStart
+                customEndMs = newEnd
+                selectedRange = StatsRange.CUSTOM
+                showDateRangeDialog = false
+                scope.launch { pagerState.scrollToPage(0) }
+            }
+        )
+    }
 
     if (showResetDialog) {
         AlertDialog(
@@ -378,7 +476,7 @@ fun WrappedScreen(
                 }
             }
 
-            // Selector de período
+            // Selector de período (con rango personalizado)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -388,20 +486,39 @@ fun WrappedScreen(
             ) {
                 StatsRange.entries.forEach { range ->
                     val isSelected = selectedRange == range
-                    Box(
+                    val chipText = if (range == StatsRange.CUSTOM && isSelected) {
+                        activeRangeLabel
+                    } else {
+                        range.label
+                    }
+                    Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .background(
                                 if (isSelected) accent else Color.White.copy(alpha = 0.12f)
                             )
                             .clickable {
-                                selectedRange = range
-                                scope.launch { pagerState.scrollToPage(0) }
+                                if (range == StatsRange.CUSTOM) {
+                                    showDateRangeDialog = true
+                                } else {
+                                    selectedRange = range
+                                    scope.launch { pagerState.scrollToPage(0) }
+                                }
                             }
-                            .padding(horizontal = 14.dp, vertical = 7.dp)
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
+                        if (range == StatsRange.CUSTOM) {
+                            Icon(
+                                imageVector = Icons.Default.DateRange,
+                                contentDescription = null,
+                                tint = if (isSelected) Color(0xFF0A0A12) else Color.White,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
                         Text(
-                            text = range.label,
+                            text = chipText,
                             color = if (isSelected) Color(0xFF0A0A12) else Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
@@ -422,7 +539,7 @@ fun WrappedScreen(
                 }
                 data.totalPlays == 0 -> {
                     EmptyWrappedState(
-                        rangeLabel = selectedRange.label,
+                        rangeLabel = activeRangeLabel,
                         accent = accent,
                         modifier = Modifier.weight(1f)
                     )
@@ -436,14 +553,20 @@ fun WrappedScreen(
                     ) { page ->
                         val isVisible = pagerState.currentPage == page
                         when (page) {
-                            0 -> IntroMinutesSlide(data, selectedRange.label, SlideAccents[0], isVisible)
+                            0 -> IntroMinutesSlide(
+                                data = data,
+                                rangeLabel = activeRangeLabel,
+                                isCustomRange = selectedRange == StatsRange.CUSTOM,
+                                accent = SlideAccents[0],
+                                isVisible = isVisible
+                            )
                             1 -> TopArtistsSlide(data, SlideAccents[1], isVisible)
                             2 -> TopSongsSlide(data, SlideAccents[2], isVisible)
                             3 -> AlbumsAndGenresSlide(data, SlideAccents[3], isVisible)
                             4 -> HourlyRhythmSlide(data, SlideAccents[4], isVisible)
                             5 -> ShareCardSlide(
                                 data = data,
-                                rangeLabel = selectedRange.label,
+                                rangeLabel = activeRangeLabel,
                                 accent = SlideAccents[5],
                                 isVisible = isVisible,
                                 isSharing = isSharing,
@@ -451,7 +574,7 @@ fun WrappedScreen(
                                     if (!isSharing) {
                                         isSharing = true
                                         scope.launch {
-                                            shareWrappedCard(context, data, selectedRange.label)
+                                            shareWrappedCard(context, data, activeRangeLabel)
                                             isSharing = false
                                         }
                                     }
@@ -497,7 +620,7 @@ fun WrappedScreen(
                                 } else if (!isSharing) {
                                     isSharing = true
                                     scope.launch {
-                                        shareWrappedCard(context, data, selectedRange.label)
+                                        shareWrappedCard(context, data, activeRangeLabel)
                                         isSharing = false
                                     }
                                 }
@@ -522,6 +645,150 @@ fun WrappedScreen(
                 }
             }
         }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// DIÁLOGO SELECTOR DE FECHAS (DESDE / HASTA)
+// -----------------------------------------------------------------------------
+@Composable
+private fun CustomDateRangeDialog(
+    initialStartMs: Long,
+    initialEndMs: Long,
+    accent: Color,
+    onDismiss: () -> Unit,
+    onConfirm: (Long, Long) -> Unit
+) {
+    val context = LocalContext.current
+    var tempStartMs by remember { mutableLongStateOf(initialStartMs) }
+    var tempEndMs by remember { mutableLongStateOf(initialEndMs) }
+
+    fun openPicker(currentMs: Long, onDatePicked: (Int, Int, Int) -> Unit) {
+        val cal = Calendar.getInstance().apply { timeInMillis = currentMs }
+        DatePickerDialog(
+            context,
+            { _, year, month, day -> onDatePicked(year, month, day) },
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH),
+            cal.get(Calendar.DAY_OF_MONTH)
+        ).apply {
+            datePicker.maxDate = System.currentTimeMillis()
+            show()
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF181526),
+        titleContentColor = Color.White,
+        textContentColor = Color.White,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Default.DateRange, contentDescription = null, tint = accent)
+                Text("Elegir período", fontWeight = FontWeight.Bold)
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "Tocá cada fecha para seleccionar el rango de tu Wrapped:",
+                    color = Color.White.copy(alpha = 0.75f),
+                    fontSize = 13.sp
+                )
+
+                DateFieldBox(
+                    label = "DESDE",
+                    dateText = formatFullDate(tempStartMs),
+                    accent = accent,
+                    onClick = {
+                        openPicker(tempStartMs) { y, m, d ->
+                            val pickedStart = startOfDayMs(y, m, d)
+                            tempStartMs = pickedStart
+                            if (pickedStart > tempEndMs) {
+                                tempEndMs = endOfDayMs(y, m, d)
+                            }
+                        }
+                    }
+                )
+
+                DateFieldBox(
+                    label = "HASTA",
+                    dateText = formatFullDate(tempEndMs),
+                    accent = accent,
+                    onClick = {
+                        openPicker(tempEndMs) { y, m, d ->
+                            val pickedEnd = endOfDayMs(y, m, d)
+                            tempEndMs = pickedEnd
+                            if (pickedEnd < tempStartMs) {
+                                tempStartMs = startOfDayMs(y, m, d)
+                            }
+                        }
+                    }
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(tempStartMs, tempEndMs) },
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = accent,
+                    contentColor = Color(0xFF0A0A12)
+                )
+            ) {
+                Text("Aplicar", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancelar", color = Color.White.copy(alpha = 0.8f))
+            }
+        }
+    )
+}
+
+@Composable
+private fun DateFieldBox(
+    label: String,
+    dateText: String,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.White.copy(alpha = 0.08f))
+            .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column {
+            Text(
+                text = label,
+                color = accent,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.5.sp
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = dateText,
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Icon(
+            imageVector = Icons.Default.DateRange,
+            contentDescription = null,
+            tint = accent
+        )
     }
 }
 
@@ -577,6 +844,7 @@ private fun StaggeredEntrance(
 private fun IntroMinutesSlide(
     data: WrappedSummary,
     rangeLabel: String,
+    isCustomRange: Boolean,
     accent: Color,
     isVisible: Boolean
 ) {
@@ -610,10 +878,15 @@ private fun IntroMinutesSlide(
         }
         Spacer(Modifier.height(14.dp))
         StaggeredEntrance(visible = isVisible, delayMs = 160) {
+            val headline = if (isCustomRange) {
+                "Del $rangeLabel,\ntu música no se detuvo."
+            } else {
+                "Tu música en $rangeLabel\nno se detuvo."
+            }
             Text(
-                text = "Tu música en $rangeLabel\nno se detuvo.",
+                text = headline,
                 color = Color.White,
-                fontSize = 26.sp,
+                fontSize = 25.sp,
                 fontFamily = FontFamily.Serif,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
@@ -1040,7 +1313,6 @@ private fun HourlyRhythmSlide(data: WrappedSummary, accent: Color, isVisible: Bo
 
         Spacer(Modifier.height(28.dp))
 
-        // Gráfico de 24 barras animadas
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1172,9 +1444,11 @@ private fun ShareCardSlide(
                         Text(
                             text = rangeLabel.uppercase(),
                             color = accent,
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 1.5.sp
+                            letterSpacing = 1.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
@@ -1469,7 +1743,7 @@ private fun EmptyWrappedState(rangeLabel: String, accent: Color, modifier: Modif
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "Escuchá tus temas favoritos o importá un backup desde el menú ⋮ arriba a la derecha.",
+            text = "Probá eligiendo otro rango de fechas arriba o importá un backup desde el menú ⋮.",
             color = Color.White.copy(alpha = 0.7f),
             fontSize = 14.sp,
             textAlign = TextAlign.Center
