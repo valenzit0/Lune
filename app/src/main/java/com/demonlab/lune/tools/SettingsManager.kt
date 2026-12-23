@@ -6,6 +6,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.text.font.FontFamily
+import com.demonlab.lune.ui.player.PlayerBlockType
+import com.demonlab.lune.ui.player.PlayerLayoutConfig
+import com.demonlab.lune.ui.player.QuickActionSlot
 import com.demonlab.lune.ui.theme.quicksand
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +21,59 @@ class SettingsManager(context: Context) {
 
     private val _customTitleFlow = MutableStateFlow(prefs.getString("custom_title", "") ?: "")
     val customTitleFlow: StateFlow<String> = _customTitleFlow.asStateFlow()
+
+    // --- Live Slot Editor (Plan 1C) ---
+    private val _playerLayoutConfig = MutableStateFlow(loadPlayerLayoutConfig())
+    val playerLayoutConfig: StateFlow<PlayerLayoutConfig> = _playerLayoutConfig.asStateFlow()
+
+    private val _playerLayoutConfigState = mutableStateOf(_playerLayoutConfig.value)
+    val playerLayoutConfigState: PlayerLayoutConfig
+        get() = _playerLayoutConfigState.value
+
+    private fun loadPlayerLayoutConfig(): PlayerLayoutConfig {
+        val raw = prefs.getString(KEY_PLAYER_LAYOUT_CONFIG, null)
+        if (!raw.isNullOrBlank()) {
+            return PlayerLayoutConfig.fromJson(raw)
+        }
+        val showBadges = prefs.getBoolean("is_bitrate_on_player", true)
+        return PlayerLayoutConfig(
+            blocks = PlayerLayoutConfig.defaultBlocks().map { item ->
+                if (item.type == PlayerBlockType.AUDIO_BADGES) {
+                    item.copy(isVisible = showBadges)
+                } else {
+                    item
+                }
+            }
+        )
+    }
+
+    fun updatePlayerLayoutConfig(config: PlayerLayoutConfig) {
+        prefs.edit().putString(KEY_PLAYER_LAYOUT_CONFIG, config.toJson()).apply()
+        _playerLayoutConfig.value = config
+        _playerLayoutConfigState.value = config
+    }
+
+    fun movePlayerBlock(fromIndex: Int, toIndex: Int) {
+        updatePlayerLayoutConfig(_playerLayoutConfig.value.moveBlock(fromIndex, toIndex))
+    }
+
+    fun togglePlayerBlockVisibility(type: PlayerBlockType) {
+        updatePlayerLayoutConfig(_playerLayoutConfig.value.toggleBlockVisibility(type))
+    }
+
+    fun updateQuickActionSlot(slotIndex: Int, newAction: QuickActionSlot) {
+        updatePlayerLayoutConfig(_playerLayoutConfig.value.updateQuickActionSlot(slotIndex, newAction))
+    }
+
+    fun resetPlayerLayoutConfig() {
+        updatePlayerLayoutConfig(PlayerLayoutConfig())
+    }
+
+    fun reloadPlayerLayoutConfig() {
+        val loaded = loadPlayerLayoutConfig()
+        _playerLayoutConfig.value = loaded
+        _playerLayoutConfigState.value = loaded
+    }
 
     var isFirstRun: Boolean
         get() = prefs.getBoolean("is_first_run", true)
@@ -869,6 +925,8 @@ class SettingsManager(context: Context) {
     }
 
     companion object {
+        private const val KEY_PLAYER_LAYOUT_CONFIG = "player_layout_config_v1"
+
         const val PHYSICAL_COVER_NONE = 0
         const val PHYSICAL_COVER_VINYL = 1
         const val PHYSICAL_COVER_JEWEL_CASE = 2
