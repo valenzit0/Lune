@@ -1013,10 +1013,10 @@ private fun AmbientHeroArtwork(
             targetState = song.toArtwork(),
             animationSpec = tween(420, easing = LinearOutSlowInEasing),
             label = "ambientHeroCoverCrossfade"
-        ) { targetSong ->
+        ) { targetArtwork ->
             SongCoverImage(
-                coverUrl = targetSong.coverUrl ?: targetSong.uri,
-                contentDescription = targetSong.title,
+                coverUrl = targetArtwork.coverUrl ?: targetArtwork.uri,
+                contentDescription = song.title,
                 modifier = Modifier.fillMaxSize(),
                 shape = shape,
                 iconScale = 0.6f
@@ -1048,10 +1048,10 @@ private fun AmbientCompactTrackCard(
                 targetState = song.toArtwork(),
                 animationSpec = tween(350),
                 label = "ambientCompactCover"
-            ) { targetSong ->
+            ) { targetArtwork ->
                 SongCoverImage(
-                    coverUrl = targetSong.coverUrl ?: targetSong.uri,
-                    contentDescription = targetSong.title,
+                    coverUrl = targetArtwork.coverUrl ?: targetArtwork.uri,
+                    contentDescription = song.title,
                     modifier = Modifier.size(coverSize),
                     shape = coverShape,
                     iconScale = 0.65f
