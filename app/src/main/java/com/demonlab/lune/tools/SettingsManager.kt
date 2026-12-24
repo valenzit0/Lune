@@ -9,6 +9,10 @@ import androidx.compose.ui.text.font.FontFamily
 import com.demonlab.lune.ui.player.PlayerBlockType
 import com.demonlab.lune.ui.player.PlayerLayoutConfig
 import com.demonlab.lune.ui.player.QuickActionSlot
+import com.demonlab.lune.ui.screens.HomeLayoutConfig
+import com.demonlab.lune.ui.screens.HomeSectionLayoutMode
+import com.demonlab.lune.ui.screens.HomeSectionType
+import com.demonlab.lune.ui.screens.PinnedShortcut
 import com.demonlab.lune.ui.theme.quicksand
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -188,6 +192,55 @@ class SettingsManager(context: Context) {
         return false
     }
 
+    // --- Modular Home Screen (Plan 2A) ---
+    private val _homeLayoutConfig = MutableStateFlow(loadHomeLayoutConfig())
+    val homeLayoutConfig: StateFlow<HomeLayoutConfig> = _homeLayoutConfig.asStateFlow()
+
+    private val _homeLayoutConfigState = mutableStateOf(_homeLayoutConfig.value)
+    val homeLayoutConfigState: HomeLayoutConfig
+        get() = _homeLayoutConfigState.value
+
+    private fun loadHomeLayoutConfig(): HomeLayoutConfig {
+        val raw = prefs.getString(KEY_HOME_LAYOUT_CONFIG, null)
+        return HomeLayoutConfig.fromJson(raw)
+    }
+
+    fun saveHomeLayoutConfig(config: HomeLayoutConfig) {
+        prefs.edit().putString(KEY_HOME_LAYOUT_CONFIG, config.toJson()).apply()
+        _homeLayoutConfig.value = config
+        _homeLayoutConfigState.value = config
+    }
+
+    fun moveHomeSection(fromIndex: Int, toIndex: Int) {
+        saveHomeLayoutConfig(_homeLayoutConfig.value.moveSection(fromIndex, toIndex))
+    }
+
+    fun toggleHomeSectionVisibility(type: HomeSectionType) {
+        saveHomeLayoutConfig(_homeLayoutConfig.value.toggleSectionVisibility(type))
+    }
+
+    fun setHomeSectionLayoutMode(type: HomeSectionType, mode: HomeSectionLayoutMode) {
+        saveHomeLayoutConfig(_homeLayoutConfig.value.setSectionLayoutMode(type, mode))
+    }
+
+    fun togglePinnedShortcut(shortcut: PinnedShortcut) {
+        saveHomeLayoutConfig(_homeLayoutConfig.value.togglePinnedShortcut(shortcut))
+    }
+
+    fun removePinnedShortcut(shortcutId: String) {
+        saveHomeLayoutConfig(_homeLayoutConfig.value.removePinnedShortcut(shortcutId))
+    }
+
+    fun resetHomeLayoutConfig() {
+        saveHomeLayoutConfig(HomeLayoutConfig())
+    }
+
+    fun reloadHomeLayoutConfig() {
+        val loaded = loadHomeLayoutConfig()
+        _homeLayoutConfig.value = loaded
+        _homeLayoutConfigState.value = loaded
+    }
+    
     // Deprecated: used for backward compatibility if needed, but we use hiddenFolders now
     var showWhatsappAudio: Boolean
         get() = !hiddenFolders.contains("WhatsApp Audio")
