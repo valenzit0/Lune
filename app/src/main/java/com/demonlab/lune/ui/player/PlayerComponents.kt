@@ -106,6 +106,7 @@ import com.demonlab.lune.ui.data.Album
 import com.demonlab.lune.ui.components.SongCoverImage
 import com.demonlab.lune.ui.components.VinylRecordAsyncCover
 import com.demonlab.lune.ui.components.WaveformVisualizer
+import com.demonlab.lune.ui.activities.AmbientStandbyActivity
 import com.demonlab.lune.ui.activities.EqualizerActivity
 import com.demonlab.lune.ui.activities.InteractiveVinylCover
 import com.demonlab.lune.ui.activities.JewelCaseCover
@@ -2134,6 +2135,7 @@ fun FullPlayer(
                 topEnd = if (isFloatingWindow) 4.dp else 5.dp,
                 bottomEnd = if (isFloatingWindow) 4.dp else 5.dp
             )
+            val ambientShape = RoundedCornerShape(if (isFloatingWindow) 4.dp else 5.dp)
             val optShape = RoundedCornerShape(
                 topStart = if (isFloatingWindow) 4.dp else 5.dp,
                 bottomStart = if (isFloatingWindow) 4.dp else 5.dp,
@@ -2233,6 +2235,27 @@ fun FullPlayer(
                                 contentDescription = stringResource(R.string.eq_title),
                                 tint = eqIconTint,
                                 modifier = Modifier.size(topIconSize)
+                            )
+                        }
+                    }
+
+                    Surface(
+                        onClick = {
+                            val ambientIntent = Intent(context, AmbientStandbyActivity::class.java)
+                            context.startActivity(ambientIntent)
+                        },
+                        shape = ambientShape,
+                        color = topBarBtnBg,
+                        modifier = Modifier
+                            .size(topBtnSize)
+                            .bounceClick()
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Bedtime,
+                                contentDescription = "Modo Ambient",
+                                tint = topBarBtnTint,
+                                modifier = Modifier.size(if (isFloatingWindow) 18.dp else 22.dp)
                             )
                         }
                     }
