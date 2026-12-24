@@ -983,6 +983,7 @@ class SettingsManager(context: Context) {
 
     companion object {
         private const val KEY_PLAYER_LAYOUT_CONFIG = "player_layout_config_v1"
+        private const val KEY_HOME_LAYOUT_CONFIG = "home_layout_config_v1"
 
         const val PHYSICAL_COVER_NONE = 0
         const val PHYSICAL_COVER_VINYL = 1
