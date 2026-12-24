@@ -34,22 +34,42 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           MISSING=""
-          [ -z "$KEYSTORE_BASE64" ] && MISSING="$MISSING KEYSTORE_BASE64"
-          [ -z "$STORE_PASSWORD" ] && MISSING="$MISSING STORE_PASSWORD"
-          [ -z "$KEY_ALIAS" ] && MISSING="$MISSING KEY_ALIAS"
-          [ -z "$KEY_PASSWORD" ] && MISSING="$MISSING KEY_PASSWORD"
+          if [ -z "$KEYSTORE_BASE64" ]; then MISSING="$MISSING KEYSTORE_BASE64"; fi
+          if [ -z "$STORE_PASSWORD" ]; then MISSING="$MISSING STORE_PASSWORD"; fi
+          if [ -z "$KEY_ALIAS" ]; then MISSING="$MISSING KEY_ALIAS"; fi
+          if [ -z "$KEY_PASSWORD" ]; then MISSING="$MISSING KEY_PASSWORD"; fi
 
           if [ -n "$MISSING" ]; then
             echo "::error::Faltan los siguientes Secrets en GitHub:$MISSING"
-            echo "Configúralos en Settings -> Secrets and variables -> Actions para firmar siempre con la misma clave."
             exit 1
           fi
 
-          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > keystore.jks
+          trim() {
+            local var="$1"
+            var="${var#"${var%%[![:space:]]*}"}"
+            var="${var%"${var##*[![:space:]]}"}"
+            printf '%s' "$var"
+          }
+
+          STORE_PASSWORD="$(trim "$STORE_PASSWORD")"
+          KEY_ALIAS="$(trim "$KEY_ALIAS")"
+          KEY_PASSWORD="$(trim "$KEY_PASSWORD")"
+
+          if ! printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > keystore.jks; then
+            echo "::error::KEYSTORE_BASE64 no es Base64 válido o se copió incompleto."
+            exit 1
+          fi
+
+          SIZE=$(wc -c < keystore.jks)
+          echo "Tamaño de keystore.jks decodificado: $SIZE bytes"
           cp keystore.jks app/keystore.jks
 
-          # Verifica antes de compilar que el keystore, la contraseña y el alias sean válidos
-          keytool -list -keystore keystore.jks -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" > /dev/null
+          if ! OUTPUT=$(keytool -list -keystore keystore.jks -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" 2>&1); then
+            echo "::error::Error al verificar el keystore:"
+            echo "$OUTPUT"
+            exit 1
+          fi
+          echo "Keystore verificado correctamente."
 
           {
             printf 'storeFile=keystore.jks\n'
