@@ -6,7 +6,7 @@
   <p align="center">
     Lune es un reproductor de música minimalista y elegante para Android, diseñado con un enfoque en la estética y una experiencia de usuario premium. Cuenta con una interfaz moderna en Jetpack Compose, compatibilidad con colores dinámicos y un sistema único de widgets de alta calidad con efecto de desenfoque oscuro.
     
-    Versión actual: 2.2.2
+    Versión actual: 2.2.3
   </p>
 </div>
 
