@@ -5,18 +5,24 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.*
 import android.graphics.drawable.BitmapDrawable
+import android.media.MediaMetadataRetriever
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import android.util.Size
 import androidx.core.content.FileProvider
-import coil.ImageLoader
+import androidx.core.graphics.drawable.toBitmap
+import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
+import com.demonlab.lune.tools.Song
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.jaudiotagger.audio.AudioFileIO
 import java.io.File
 import java.io.FileOutputStream
 
@@ -31,7 +37,7 @@ object ShareCardExporter {
             val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
 
-            val coverBitmap = loadCoverBitmap(context, state.song.coverUrl ?: state.song.uri)
+            val coverBitmap = loadCoverBitmap(context, state.song)
             val isLight = state.theme == ShareCardTheme.LIGHT_PAPER
             val primaryColor = if (isLight) Color.parseColor("#141316") else Color.WHITE
             val secondaryColor = if (isLight) Color.parseColor("#4A4850") else Color.argb(200, 255, 255, 255)
@@ -103,7 +109,12 @@ object ShareCardExporter {
                     canvas.drawRoundRect(cardRect, 36f, 36f, cardPaint)
 
                     val thumbSize = 122f
-                    val thumbRect = RectF(cardRect.left + 24f, cardRect.top + 24f, cardRect.left + 24f + thumbSize, cardRect.top + 24f + thumbSize)
+                    val thumbRect = RectF(
+                        cardRect.left + 24f,
+                        cardRect.top + 24f,
+                        cardRect.left + 24f + thumbSize,
+                        cardRect.top + 24f + thumbSize
+                    )
                     drawRoundedCover(canvas, coverBitmap, thumbRect, 22f)
 
                     val textLeft = thumbRect.right + 28f
@@ -254,19 +265,89 @@ object ShareCardExporter {
             }
         }
 
-    private suspend fun loadCoverBitmap(context: Context, data: Any): Bitmap? {
-        return try {
-            val loader = ImageLoader(context)
-            val request = ImageRequest.Builder(context)
-                .data(data)
-                .size(800)
-                .allowHardware(false)
-                .build()
-            val result = loader.execute(request)
-            ((result as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap
-        } catch (_: Exception) {
-            null
+    private fun ensureSoftwareBitmap(bitmap: Bitmap?): Bitmap? {
+        if (bitmap == null || bitmap.isRecycled) return null
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE) {
+            bitmap.copy(Bitmap.Config.ARGB_8888, false)
+        } else {
+            bitmap
         }
+    }
+
+    private suspend fun loadCoverBitmap(context: Context, song: Song): Bitmap? {
+        val coverModel: Any = (song.coverUrl as Any?)
+            ?.takeIf { it.toString().isNotBlank() }
+            ?: song.uri
+
+        // 1. Usar el ImageLoader singleton de la app (incluye los fetchers personalizados de Lune)
+        try {
+            val request = ImageRequest.Builder(context)
+                .data(coverModel)
+                .size(1000)
+                .allowHardware(false)
+                .bitmapConfig(Bitmap.Config.ARGB_8888)
+                .build()
+            val result = context.imageLoader.execute(request)
+            val drawable = (result as? SuccessResult)?.drawable
+            val rawBitmap = (drawable as? BitmapDrawable)?.bitmap
+                ?: drawable?.toBitmap(config = Bitmap.Config.ARGB_8888)
+            ensureSoftwareBitmap(rawBitmap)?.let { return it }
+        } catch (_: Throwable) {}
+
+        val rawUri: Any? = song.uri
+        val audioUri: Uri? = when (rawUri) {
+            is Uri -> rawUri
+            is String -> rawUri.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+            else -> null
+        }
+
+        val decodeOptions = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+
+        // 2. Fallback con MediaMetadataRetriever (path local o URI)
+        val retriever = MediaMetadataRetriever()
+        try {
+            val file = song.path.takeIf { it.isNotBlank() }?.let { File(it) }
+            if (file != null && file.exists()) {
+                retriever.setDataSource(file.absolutePath)
+            } else if (audioUri != null) {
+                retriever.setDataSource(context, audioUri)
+            }
+            val bytes = retriever.embeddedPicture
+            if (bytes != null && bytes.isNotEmpty()) {
+                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOptions)
+                ensureSoftwareBitmap(bmp)?.let { return it }
+            }
+        } catch (_: Throwable) {
+        } finally {
+            runCatching { retriever.release() }
+        }
+
+        // 3. Fallback con jaudiotagger (muy fiable para FLAC / ALAC / WavPack)
+        if (song.path.isNotBlank()) {
+            try {
+                val file = File(song.path)
+                if (file.exists()) {
+                    val audioFile = AudioFileIO.read(file)
+                    val artBytes = audioFile.tag?.firstArtwork?.binaryData
+                    if (artBytes != null && artBytes.isNotEmpty()) {
+                        val bmp = BitmapFactory.decodeByteArray(artBytes, 0, artBytes.size, decodeOptions)
+                        ensureSoftwareBitmap(bmp)?.let { return it }
+                    }
+                }
+            } catch (_: Throwable) {}
+        }
+
+        // 4. Fallback con thumbnail de MediaStore (Android 10+)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && audioUri != null) {
+            try {
+                val thumb = context.contentResolver.loadThumbnail(audioUri, Size(1000, 1000), null)
+                ensureSoftwareBitmap(thumb)?.let { return it }
+            } catch (_: Throwable) {}
+        }
+
+        return null
     }
 
     private fun drawBackground(canvas: Canvas, w: Int, h: Int, theme: ShareCardTheme, cover: Bitmap?) {
@@ -287,10 +368,18 @@ object ShareCardExporter {
                 )
             }
             ShareCardTheme.DARK_AMOLED -> {
-                paint.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), Color.parseColor("#111116"), Color.BLACK, Shader.TileMode.CLAMP)
+                paint.shader = LinearGradient(
+                    0f, 0f, 0f, h.toFloat(),
+                    Color.parseColor("#111116"), Color.BLACK,
+                    Shader.TileMode.CLAMP
+                )
             }
             ShareCardTheme.LIGHT_PAPER -> {
-                paint.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), Color.parseColor("#F6F3EC"), Color.parseColor("#E8E1D3"), Shader.TileMode.CLAMP)
+                paint.shader = LinearGradient(
+                    0f, 0f, 0f, h.toFloat(),
+                    Color.parseColor("#F6F3EC"), Color.parseColor("#E8E1D3"),
+                    Shader.TileMode.CLAMP
+                )
             }
             ShareCardTheme.VAPOR_NOIR -> {
                 paint.shader = LinearGradient(
@@ -305,16 +394,44 @@ object ShareCardExporter {
     }
 
     private fun extractDominantColor(bitmap: Bitmap?): Int {
-        if (bitmap == null) return Color.parseColor("#2A263D")
-        val small = Bitmap.createScaledBitmap(bitmap, 16, 16, true)
-        var r = 0L; var g = 0L; var b = 0L; var count = 0L
+        val safeBitmap = ensureSoftwareBitmap(bitmap) ?: return Color.parseColor("#2A263D")
+        val small = Bitmap.createScaledBitmap(safeBitmap, 16, 16, true)
+        var r = 0L
+        var g = 0L
+        var b = 0L
+        var count = 0L
         for (x in 0 until 16) {
             for (y in 0 until 16) {
                 val c = small.getPixel(x, y)
-                r += Color.red(c); g += Color.green(c); b += Color.blue(c); count++
+                r += Color.red(c)
+                g += Color.green(c)
+                b += Color.blue(c)
+                count++
             }
         }
+        if (small !== safeBitmap) {
+            small.recycle()
+        }
         return Color.rgb((r / count).toInt(), (g / count).toInt(), (b / count).toInt())
+    }
+
+    private fun centerCropSrcRect(bitmap: Bitmap, targetWidth: Float, targetHeight: Float): Rect {
+        val bw = bitmap.width
+        val bh = bitmap.height
+        if (bw <= 0 || bh <= 0 || targetWidth <= 0f || targetHeight <= 0f) {
+            return Rect(0, 0, bw, bh)
+        }
+        val targetRatio = targetWidth / targetHeight
+        val bitmapRatio = bw.toFloat() / bh.toFloat()
+        return if (bitmapRatio > targetRatio) {
+            val cropW = (bh * targetRatio).toInt().coerceIn(1, bw)
+            val left = (bw - cropW) / 2
+            Rect(left, 0, left + cropW, bh)
+        } else {
+            val cropH = (bw / targetRatio).toInt().coerceIn(1, bh)
+            val top = (bh - cropH) / 2
+            Rect(0, top, bw, top + cropH)
+        }
     }
 
     private fun drawRoundedCover(canvas: Canvas, cover: Bitmap?, rect: RectF, radius: Float) {
@@ -322,7 +439,8 @@ object ShareCardExporter {
         val path = Path().apply { addRoundRect(rect, radius, radius, Path.Direction.CW) }
         canvas.clipPath(path)
         if (cover != null) {
-            canvas.drawBitmap(cover, null, rect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            val src = centerCropSrcRect(cover, rect.width(), rect.height())
+            canvas.drawBitmap(cover, src, rect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
         } else {
             canvas.drawRect(rect, Paint().apply { color = Color.DKGRAY })
         }
@@ -335,7 +453,8 @@ object ShareCardExporter {
         canvas.clipPath(path)
         val rect = RectF(cx - radius, cy - radius, cx + radius, cy + radius)
         if (cover != null) {
-            canvas.drawBitmap(cover, null, rect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            val src = centerCropSrcRect(cover, rect.width(), rect.height())
+            canvas.drawBitmap(cover, src, rect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
         } else {
             canvas.drawRect(rect, Paint().apply { color = Color.DKGRAY })
         }
