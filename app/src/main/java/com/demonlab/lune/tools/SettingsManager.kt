@@ -240,7 +240,7 @@ class SettingsManager(context: Context) {
         _homeLayoutConfig.value = loaded
         _homeLayoutConfigState.value = loaded
     }
-    
+
     // Deprecated: used for backward compatibility if needed, but we use hiddenFolders now
     var showWhatsappAudio: Boolean
         get() = !hiddenFolders.contains("WhatsApp Audio")
@@ -269,6 +269,73 @@ class SettingsManager(context: Context) {
     var keepScreenOn: Boolean
         get() = prefs.getBoolean("keep_screen_on", false)
         set(value) = prefs.edit().putBoolean("keep_screen_on", value).apply()
+
+    // --- Modo Ambient / StandBy (Plan 2D) ---
+    private val _ambientUse24HourClock = mutableStateOf(prefs.getBoolean("ambient_use_24h_clock", true))
+    var ambientUse24HourClock: Boolean
+        get() = _ambientUse24HourClock.value
+        set(value) {
+            _ambientUse24HourClock.value = value
+            prefs.edit().putBoolean("ambient_use_24h_clock", value).apply()
+        }
+
+    private val _ambientPixelShiftEnabled = mutableStateOf(prefs.getBoolean("ambient_pixel_shift_enabled", true))
+    var ambientPixelShiftEnabled: Boolean
+        get() = _ambientPixelShiftEnabled.value
+        set(value) {
+            _ambientPixelShiftEnabled.value = value
+            prefs.edit().putBoolean("ambient_pixel_shift_enabled", value).apply()
+        }
+
+    private val _ambientAutoDimEnabled = mutableStateOf(prefs.getBoolean("ambient_auto_dim_enabled", true))
+    var ambientAutoDimEnabled: Boolean
+        get() = _ambientAutoDimEnabled.value
+        set(value) {
+            _ambientAutoDimEnabled.value = value
+            prefs.edit().putBoolean("ambient_auto_dim_enabled", value).apply()
+        }
+
+    private val _ambientDimLevel = mutableFloatStateOf(prefs.getFloat("ambient_dim_level", 0.55f))
+    var ambientDimLevel: Float
+        get() = _ambientDimLevel.floatValue
+        set(value) {
+            val clamped = value.coerceIn(0.15f, 0.85f)
+            _ambientDimLevel.floatValue = clamped
+            prefs.edit().putFloat("ambient_dim_level", clamped).apply()
+        }
+
+    private val _ambientAutoDimTimeoutSeconds = mutableIntStateOf(prefs.getInt("ambient_auto_dim_timeout_seconds", 30))
+    var ambientAutoDimTimeoutSeconds: Int
+        get() = _ambientAutoDimTimeoutSeconds.intValue
+        set(value) {
+            val clamped = value.coerceIn(10, 120)
+            _ambientAutoDimTimeoutSeconds.intValue = clamped
+            prefs.edit().putInt("ambient_auto_dim_timeout_seconds", clamped).apply()
+        }
+
+    private val _ambientShowLyrics = mutableStateOf(prefs.getBoolean("ambient_show_lyrics", true))
+    var ambientShowLyrics: Boolean
+        get() = _ambientShowLyrics.value
+        set(value) {
+            _ambientShowLyrics.value = value
+            prefs.edit().putBoolean("ambient_show_lyrics", value).apply()
+        }
+
+    private val _ambientKeepScreenOn = mutableStateOf(prefs.getBoolean("ambient_keep_screen_on", true))
+    var ambientKeepScreenOn: Boolean
+        get() = _ambientKeepScreenOn.value
+        set(value) {
+            _ambientKeepScreenOn.value = value
+            prefs.edit().putBoolean("ambient_keep_screen_on", value).apply()
+        }
+
+    private val _ambientUseFluidBackground = mutableStateOf(prefs.getBoolean("ambient_use_fluid_background", true))
+    var ambientUseFluidBackground: Boolean
+        get() = _ambientUseFluidBackground.value
+        set(value) {
+            _ambientUseFluidBackground.value = value
+            prefs.edit().putBoolean("ambient_use_fluid_background", value).apply()
+        }
 
     var showSectionHeaders: Boolean
         get() = prefs.getBoolean("show_section_headers", true)
