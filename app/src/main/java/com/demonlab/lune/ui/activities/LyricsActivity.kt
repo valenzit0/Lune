@@ -25,10 +25,13 @@ import androidx.compose.material.icons.filled.FormatAlignCenter
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Edit
 import com.demonlab.lune.R
 import com.demonlab.lune.ui.lyrics.LyricsEditorSheet
+import com.demonlab.lune.ui.sharecard.ShareCardEditorSheet
+import com.demonlab.lune.ui.sharecard.ShareCardTemplate
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.outlined.Pause
@@ -114,6 +117,7 @@ fun LyricsScreen(onBack: () -> Unit, isDarkTheme: Boolean = false) {
     val rawLyrics = playbackManager.currentLyrics
     
     var showLyricsEditor by remember { mutableStateOf(false) }
+    var showShareCardSheet by remember { mutableStateOf(false) }
     
     val isPlaying = playbackManager.isPlaying
     
@@ -398,6 +402,37 @@ fun LyricsScreen(onBack: () -> Unit, isDarkTheme: Boolean = false) {
                                 Icons.Default.Edit,
                                 contentDescription = stringResource(R.string.edit_lyrics),
                                 tint = if (showLyricsEditor && !isBlurActive) MaterialTheme.colorScheme.onPrimaryContainer else itemColor,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    // Adjacent Squircle Button: Share lyric card
+                    val shareSquircleBg = if (showShareCardSheet) {
+                        if (isBlurActive) {
+                            if (isDarkTheme) Color.White.copy(alpha = 0.32f) else Color.Black.copy(alpha = 0.22f)
+                        } else MaterialTheme.colorScheme.primaryContainer
+                    } else if (isBlurActive) {
+                        if (isDarkTheme) Color.White.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.08f)
+                    } else {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = shareSquircleBg,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, pillBorder),
+                        modifier = Modifier
+                            .size(38.dp)
+                            .bounceClick(0.92f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { showShareCardSheet = true }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Default.Share,
+                                contentDescription = stringResource(R.string.option_share),
+                                tint = if (showShareCardSheet && !isBlurActive) MaterialTheme.colorScheme.onPrimaryContainer else itemColor,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -867,6 +902,31 @@ fun LyricsScreen(onBack: () -> Unit, isDarkTheme: Boolean = false) {
                 onLyricsSaved = {
                     showLyricsEditor = false
                 }
+            )
+        }
+
+        if (showShareCardSheet) {
+            val quote = remember(lyricsLines, activeIndex, rawLyrics) {
+                if (lyricsLines.isNotEmpty()) {
+                    lyricsLines.drop(activeIndex.coerceAtLeast(0))
+                        .take(3)
+                        .map { it.text.trim() }
+                        .filter { it.isNotBlank() }
+                        .joinToString("\n")
+                } else {
+                    rawLyrics.orEmpty()
+                        .lines()
+                        .map { TIME_TAG_PATTERN.matcher(it).replaceAll("").trim() }
+                        .filter { it.isNotBlank() }
+                        .take(3)
+                        .joinToString("\n")
+                }
+            }
+            ShareCardEditorSheet(
+                song = song,
+                initialTemplate = ShareCardTemplate.LYRIC_QUOTE,
+                initialLyricQuote = quote,
+                onDismiss = { showShareCardSheet = false }
             )
         }
     }
