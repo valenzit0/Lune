@@ -47,26 +47,30 @@ class SettingsManager(context: Context) {
         )
     }
 
-    fun updatePlayerLayoutConfig(config: PlayerLayoutConfig) {
+    fun savePlayerLayoutConfig(config: PlayerLayoutConfig) {
         prefs.edit().putString(KEY_PLAYER_LAYOUT_CONFIG, config.toJson()).apply()
         _playerLayoutConfig.value = config
         _playerLayoutConfigState.value = config
     }
 
+    fun updatePlayerLayoutConfig(config: PlayerLayoutConfig) {
+        savePlayerLayoutConfig(config)
+    }
+
     fun movePlayerBlock(fromIndex: Int, toIndex: Int) {
-        updatePlayerLayoutConfig(_playerLayoutConfig.value.moveBlock(fromIndex, toIndex))
+        savePlayerLayoutConfig(_playerLayoutConfig.value.moveBlock(fromIndex, toIndex))
     }
 
     fun togglePlayerBlockVisibility(type: PlayerBlockType) {
-        updatePlayerLayoutConfig(_playerLayoutConfig.value.toggleBlockVisibility(type))
+        savePlayerLayoutConfig(_playerLayoutConfig.value.toggleBlockVisibility(type))
     }
 
     fun updateQuickActionSlot(slotIndex: Int, newAction: QuickActionSlot) {
-        updatePlayerLayoutConfig(_playerLayoutConfig.value.updateQuickActionSlot(slotIndex, newAction))
+        savePlayerLayoutConfig(_playerLayoutConfig.value.updateQuickActionSlot(slotIndex, newAction))
     }
 
     fun resetPlayerLayoutConfig() {
-        updatePlayerLayoutConfig(PlayerLayoutConfig())
+        savePlayerLayoutConfig(PlayerLayoutConfig())
     }
 
     fun reloadPlayerLayoutConfig() {
