@@ -4,12 +4,11 @@ import java.net.URI
 import java.util.Properties
 import groovy.json.JsonSlurper
 
-
 val keystorePropertiesFile = layout.projectDirectory.file("../keystore.properties").asFile
 val keystoreProperties = Properties()
 
 if (keystorePropertiesFile.exists()) {
-    keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+    FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
 }
 
 plugins {
@@ -36,20 +35,22 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    val storePath = keystoreProperties.getProperty("storeFile")
-    val storePassword = keystoreProperties.getProperty("storePassword")
-    val keyAlias = keystoreProperties.getProperty("keyAlias")
-    val keyPassword = keystoreProperties.getProperty("keyPassword")
+    val storePath = keystoreProperties.getProperty("storeFile")?.trim()
+    val storePassword = keystoreProperties.getProperty("storePassword")?.trim()
+    val keyAlias = keystoreProperties.getProperty("keyAlias")?.trim()
+    val keyPassword = keystoreProperties.getProperty("keyPassword")?.trim()
 
-    val keystoreFile = storePath?.takeIf { it.isNotBlank() }?.let {
-        isolated.rootProject.projectDirectory.file(it).asFile.takeIf { f -> f.exists() && f.length() > 0 }
-            ?: layout.projectDirectory.file(it).asFile.takeIf { f -> f.exists() && f.length() > 0 }
+    val keystoreFile = storePath?.takeIf { it.isNotBlank() }?.let { path ->
+        isolated.rootProject.projectDirectory.file(path).asFile.takeIf { f -> f.exists() && f.length() > 0 }
+            ?: layout.projectDirectory.file(path).asFile.takeIf { f -> f.exists() && f.length() > 0 }
     }
 
     val isSigningConfigured = keystoreFile != null &&
         !storePassword.isNullOrBlank() &&
         !keyAlias.isNullOrBlank() &&
         !keyPassword.isNullOrBlank()
+
+    val isCiBuild = System.getenv("CI").equals("true", ignoreCase = true)
 
     signingConfigs {
         create("release") {
@@ -70,10 +71,14 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = if (isSigningConfigured) {
-                signingConfigs.getByName("release")
+            if (isSigningConfigured) {
+                signingConfig = signingConfigs.getByName("release")
+            } else if (isCiBuild) {
+                throw GradleException(
+                    "Firma de release no configurada en CI. Verifica KEYSTORE_BASE64, STORE_PASSWORD, KEY_ALIAS y KEY_PASSWORD."
+                )
             } else {
-                signingConfigs.getByName("debug")
+                signingConfig = signingConfigs.getByName("debug")
             }
         }
     }
@@ -211,7 +216,7 @@ val updateContributors = tasks.register("updateContributors") {
 
                 avatarsDir.mkdirs()
                 val parsed = JsonSlurper().parseText(responseText) as? List<*>
-                parsed?.filterIsInstance<Map<String, *>>()?.forEach { userMap ->
+                parsed?.filterIsInstance>()?.forEach { userMap ->
                     val login = userMap["login"] as? String ?: return@forEach
                     val avatarUrl = userMap["avatar_url"] as? String ?: return@forEach
                     val targetFile = File(avatarsDir, "$login.png")
