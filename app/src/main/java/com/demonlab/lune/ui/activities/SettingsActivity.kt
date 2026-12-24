@@ -271,7 +271,6 @@ fun SettingsScreen(
     var isHapticVibrationEnabled by remember { mutableStateOf(settingsManager.isHapticVibrationEnabled) }
     var isScrollToTopEnabled by remember { mutableStateOf(settingsManager.isScrollToTopEnabled) }
     var showLanguageDialog by remember { mutableStateOf(false) }
-    var showDonateDialog by remember { mutableStateOf(false) }
     val currentLanguage = settingsManager.language
 
     val scope = rememberCoroutineScope()
@@ -804,15 +803,6 @@ fun SettingsScreen(
                 settingsManager.defaultPlaylistSortOption = it
             },
             onDismiss = { showPlaylistSortDialog = false }
-        )
-    }
-
-    if (showDonateDialog) {
-        DonateDialog(
-            onDismiss = { showDonateDialog = false },
-            hasBlurBackground = hasBlurBackground,
-            isDarkTheme = isDarkTheme,
-            currentSong = currentSong
         )
     }
 
@@ -1404,15 +1394,6 @@ fun SettingsScreen(
                 icon = Icons.Default.Security,
                 keywords = listOf("permissions", "permisos", "storage", "notifications", "security"),
                 onClick = { context.startActivity(Intent(context, PermissionsActivity::class.java)) }
-            ),
-            SearchableSetting(
-                id = "donate",
-                title = context.getString(R.string.donate_title),
-                description = context.getString(R.string.donate_desc),
-                section = aboutSectionTitle,
-                icon = Icons.Default.Favorite,
-                keywords = listOf("donate", "donar", "donacion", "support", "patreon"),
-                onClick = { showDonateDialog = true }
             ),
             SearchableSetting(
                 id = "about",
@@ -2161,14 +2142,6 @@ fun SettingsScreen(
                             position = SectionPosition.FIRST,
                             onClick = { context.startActivity(Intent(context, PermissionsActivity::class.java)) }
                         )
-
-                        SettingsPreferenceItem(
-                            headlineText = stringResource(R.string.donate_title),
-                            supportingText = stringResource(R.string.donate_desc),
-                            icon = Icons.Default.Favorite,
-                            position = SectionPosition.MIDDLE,
-                            onClick = { showDonateDialog = true }
-                        ) 
 
                         SettingsPreferenceItem(
                             headlineText = stringResource(R.string.about),
