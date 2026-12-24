@@ -76,8 +76,7 @@ fun OnboardingScreen(
             5 -> ManageFilesPermissionStep(onNext = { currentStep = 6 })
             6 -> FolderVisibilityStep(onNext = { currentStep = 7 })
             7 -> PermissionsReminderStep(onNext = { currentStep = 8 })
-            8 -> SupportStep(onNext = { currentStep = 9 })
-            9 -> FeaturesStep(onFinish = onStartClick)
+            8 -> FeaturesStep(onFinish = onStartClick)
         }
     }
 }
