@@ -2,3 +2,8 @@
 /release
 *.apk
 *.bundle
+
+# Claves de firma (no subir nunca al repositorio)
+*.jks
+*.keystore
+keystore.properties
