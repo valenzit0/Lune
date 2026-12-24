@@ -216,9 +216,10 @@ val updateContributors = tasks.register("updateContributors") {
 
                 avatarsDir.mkdirs()
                 val parsed = JsonSlurper().parseText(responseText) as? List<*>
-                parsed?.filterIsInstance>()?.forEach { userMap ->
-                    val login = userMap["login"] as? String ?: return@forEach
-                    val avatarUrl = userMap["avatar_url"] as? String ?: return@forEach
+             parsed?.forEach { entry ->
+                 val userMap = entry as? Map<*, *> ?: return@forEach
+                 val login = userMap.entries.firstOrNull { it.key == "login" }?.value as? String ?: return@forEach
+                 val avatarUrl = userMap.entries.firstOrNull { it.key == "avatar_url" }?.value as? String ?: return@forEach
                     val targetFile = File(avatarsDir, "$login.png")
                     if (!targetFile.exists()) {
                         try {
