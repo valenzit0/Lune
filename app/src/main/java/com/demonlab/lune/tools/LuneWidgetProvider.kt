@@ -4,52 +4,66 @@ import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
-import android.graphics.*
-import android.graphics.RenderEffect
-import android.graphics.Shader
-import android.widget.RemoteViews
-import android.media.AudioManager
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.media.AudioDeviceInfo
-import android.os.Build
-import com.demonlab.lune.R
-import com.demonlab.lune.ui.activities.Lune
-import androidx.core.graphics.createBitmap
-import androidx.core.graphics.scale
-
-import android.content.ContentUris
+import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.util.Log
+import android.util.LruCache
+import android.util.TypedValue
+import android.view.View
+import android.widget.RemoteViews
+import androidx.annotation.ColorInt
+import androidx.core.graphics.ColorUtils
+import com.demonlab.lune.R
+import com.demonlab.lune.ui.activities.Lune
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.File
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.roundToInt
 
 class LuneWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        val pendingResult = try { goAsync() } catch (e: Exception) { null }
-        CoroutineScope(Dispatchers.IO).launch {
+        val pendingResult = runCatching { goAsync() }.getOrNull()
+        widgetScope.launch {
             try {
-                for (appWidgetId in appWidgetIds) {
-                    updateAppWidget(context, appWidgetManager, appWidgetId)
-                }
+                updateWidgetsInternal(
+                    context = context.applicationContext,
+                    appWidgetIds = appWidgetIds,
+                    overrideSong = null,
+                    overrideIsPlaying = null,
+                    positionMs = null,
+                    durationMs = null
+                )
             } catch (e: Exception) {
-                e.printStackTrace()
+                Log.e(TAG, "Error in onUpdate", e)
             } finally {
-                try {
-                    pendingResult?.finish()
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                }
+                runCatching { pendingResult?.finish() }
             }
         }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action == "com.demonlab.lune.WIDGET_UPDATE") {
+        if (intent.action == ACTION_WIDGET_UPDATE) {
+            WidgetRenderEngine.clearCaches()
+            renderedWidgetState.clear()
             val appWidgetManager = AppWidgetManager.getInstance(context)
             val componentName = ComponentName(context, LuneWidgetProvider::class.java)
             val appWidgetIds = appWidgetManager.getAppWidgetIds(componentName)
@@ -63,90 +77,873 @@ class LuneWidgetProvider : AppWidgetProvider() {
         context: Context,
         appWidgetManager: AppWidgetManager,
         appWidgetId: Int,
-        newOptions: android.os.Bundle
+        newOptions: Bundle
     ) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
-        val pendingResult = try { goAsync() } catch (e: Exception) { null }
-        CoroutineScope(Dispatchers.IO).launch {
+        renderedWidgetState.remove(appWidgetId)
+        val pendingResult = runCatching { goAsync() }.getOrNull()
+        widgetScope.launch {
             try {
-                updateAppWidget(context, appWidgetManager, appWidgetId)
+                updateWidgetsInternal(
+                    context = context.applicationContext,
+                    appWidgetIds = intArrayOf(appWidgetId),
+                    overrideSong = null,
+                    overrideIsPlaying = null,
+                    positionMs = null,
+                    durationMs = null
+                )
             } catch (e: Exception) {
-                e.printStackTrace()
+                Log.e(TAG, "Error in onAppWidgetOptionsChanged", e)
             } finally {
-                try {
-                    pendingResult?.finish()
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                }
+                runCatching { pendingResult?.finish() }
             }
         }
     }
 
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        super.onDeleted(context, appWidgetIds)
+        appWidgetIds.forEach { renderedWidgetState.remove(it) }
+    }
+
+    data class WidgetDimensions(
+        val widthDp: Int,
+        val heightDp: Int,
+        val isSingleRow: Boolean,
+        val isTwoColumns: Boolean,
+        val isThreeColumns: Boolean,
+        val isExpandedHeight: Boolean
+    )
+
+    private data class SyncedLyricLine(val timeMs: Long, val text: String)
+
+    private data class WidgetRenderState(
+        val layoutResId: Int,
+        val mediaKey: String,
+        val configHash: Int,
+        val palette: WidgetPalette
+    )
+
     companion object {
+        private const val TAG = "LuneWidgetProvider"
+        const val ACTION_WIDGET_UPDATE = "com.demonlab.lune.WIDGET_UPDATE"
 
-        fun applyWidgetStyling(
+        private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val updateMutex = Mutex()
+        private val renderedWidgetState = ConcurrentHashMap<Int, WidgetRenderState>()
+
+        private val rawArtworkCache = LruCache<Long, Bitmap>(6)
+        private val qualityBadgeCache = LruCache<Long, String>(40)
+
+        @Volatile
+        private var activeLyricsSongId: Long = -1L
+
+        @Volatile
+        private var parsedLyrics: List<SyncedLyricLine> = emptyList()
+
+        /**
+         * Snapshot opcional de próximos temas que puede empujar PlaybackManager para la mini-cola 4x3 / 4x4.
+         */
+        @Volatile
+        private var upcomingQueueSnapshot: List<Song> = emptyList()
+
+        private var wavePhaseCounter = 0f
+
+        fun updateQueueSnapshot(upcoming: List<Song>) {
+            upcomingQueueSnapshot = upcoming.take(4)
+        }
+
+        fun setActiveSongLyrics(songId: Long, rawLyrics: String?) {
+            activeLyricsSongId = songId
+            parsedLyrics = parseLrcLyrics(rawLyrics)
+        }
+
+        fun clearActiveLyrics() {
+            activeLyricsSongId = -1L
+            parsedLyrics = emptyList()
+        }
+
+        /**
+         * Actualización completa (cambio de canción, play/pause, ajustes, salida de audio, toggles).
+         */
+        fun requestFullUpdate(
             context: Context,
-            views: RemoteViews,
-            settingsManager: SettingsManager
+            song: Song? = null,
+            isPlaying: Boolean? = null,
+            positionMs: Long? = null,
+            durationMs: Long? = null,
+            invalidateCaches: Boolean = false
         ) {
-            val isNight = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
-            val isSolid = settingsManager.widgetUseSolidBackground
-            val solidColor = if (isNight) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
-            val isLightBg = isSolid && isColorLight(solidColor)
-
-            if (isLightBg) {
-                val darkText = android.graphics.Color.parseColor("#151515")
-                val darkSubtext = android.graphics.Color.parseColor("#555555")
-                views.setTextColor(R.id.widget_title, darkText)
-                views.setTextColor(R.id.widget_artist, darkSubtext)
-                views.setTextColor(R.id.widget_output_text, darkText)
-                views.setInt(R.id.widget_output_icon, "setColorFilter", darkText)
-                views.setInt(R.id.widget_prev, "setColorFilter", darkText)
-                views.setInt(R.id.widget_play_pause, "setColorFilter", darkText)
-                views.setInt(R.id.widget_next, "setColorFilter", darkText)
-            } else {
-                val white = android.graphics.Color.WHITE
-                val subtext = android.graphics.Color.parseColor("#D0D0D0")
-                views.setTextColor(R.id.widget_title, white)
-                views.setTextColor(R.id.widget_artist, subtext)
-                views.setTextColor(R.id.widget_output_text, white)
-                views.setInt(R.id.widget_output_icon, "setColorFilter", white)
-                views.setInt(R.id.widget_prev, "setColorFilter", white)
-                views.setInt(R.id.widget_play_pause, "setColorFilter", white)
-                views.setInt(R.id.widget_next, "setColorFilter", white)
+            val appContext = context.applicationContext
+            if (invalidateCaches) {
+                WidgetRenderEngine.clearCaches()
+                renderedWidgetState.clear()
             }
-
-            if (settingsManager.widgetCircularCover) {
-                views.setInt(R.id.cover_container, "setBackgroundResource", R.drawable.widget_cover_circle_shape)
-            } else {
-                views.setInt(R.id.cover_container, "setBackgroundResource", R.drawable.widget_cover_shape)
-            }
-
-            if (isSolid) {
-                views.setImageViewBitmap(R.id.widget_blur_bg, getSolidColorBitmap(solidColor))
-                views.setViewVisibility(R.id.widget_blur_bg, android.view.View.VISIBLE)
+            widgetScope.launch {
+                val manager = AppWidgetManager.getInstance(appContext)
+                val ids = manager.getAppWidgetIds(ComponentName(appContext, LuneWidgetProvider::class.java))
+                if (ids.isEmpty()) return@launch
+                updateWidgetsInternal(
+                    context = appContext,
+                    appWidgetIds = ids,
+                    overrideSong = song,
+                    overrideIsPlaying = isPlaying,
+                    positionMs = positionMs,
+                    durationMs = durationMs
+                )
             }
         }
 
-        data class WidgetDimensions(
-            val isSingleRow: Boolean,
-            val isTwoColumns: Boolean,
-            val isThreeColumns: Boolean
-        )
+        /**
+         * Actualización liviana cada 1s para barra de progreso y línea sincronizada .lrc.
+         * Usa partiallyUpdateAppWidget para no reiniciar ni parpadear el ViewFlipper AGSL.
+         */
+        fun requestProgressTickUpdate(
+            context: Context,
+            song: Song?,
+            isPlaying: Boolean,
+            positionMs: Long,
+            durationMs: Long
+        ) {
+            if (song == null) return
+            val appContext = context.applicationContext
+            val settings = SettingsManager.getInstance(appContext)
+            if (settings.widgetProgressStyle == WidgetProgressStyle.NONE && !settings.widgetLiveLyricsEnabled) {
+                return
+            }
 
-        fun getWidgetDimensions(context: Context?, options: android.os.Bundle): WidgetDimensions {
-            val colSpan = options.getInt("semAppWidgetColumnSpan", -1)
-            val rowSpan = options.getInt("semAppWidgetRowSpan", -1)
+            widgetScope.launch {
+                val manager = AppWidgetManager.getInstance(appContext)
+                val ids = manager.getAppWidgetIds(ComponentName(appContext, LuneWidgetProvider::class.java))
+                if (ids.isEmpty()) return@launch
 
-            if (rowSpan > 0 && colSpan > 0) {
-                return WidgetDimensions(
-                    isSingleRow = rowSpan == 1,
-                    isTwoColumns = colSpan <= 2,
-                    isThreeColumns = colSpan == 3
+                val isDark = isNightMode(appContext)
+                val config = settings.buildWidgetRenderConfig(isDark)
+                val mediaKey = buildMediaKey(song)
+                val configHash = config.hashCode()
+
+                val needFullIds = mutableListOf<Int>()
+                val partialIds = mutableListOf<Int>()
+
+                for (id in ids) {
+                    val state = renderedWidgetState[id]
+                    if (state == null || state.mediaKey != mediaKey || state.configHash != configHash) {
+                        needFullIds.add(id)
+                    } else {
+                        partialIds.add(id)
+                    }
+                }
+
+                if (needFullIds.isNotEmpty()) {
+                    updateWidgetsInternal(
+                        context = appContext,
+                        appWidgetIds = needFullIds.toIntArray(),
+                        overrideSong = song,
+                        overrideIsPlaying = isPlaying,
+                        positionMs = positionMs,
+                        durationMs = durationMs
+                    )
+                }
+
+                if (partialIds.isNotEmpty()) {
+                    wavePhaseCounter = (wavePhaseCounter + 0.55f) % (Math.PI.toFloat() * 2f)
+                    val safeDuration = durationMs.coerceAtLeast(song.duration.coerceAtLeast(1L))
+                    val progress = (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+                    val lyricLine = if (config.liveLyricsEnabled) getCurrentLyricLine(song.id, positionMs) else null
+
+                    for (id in partialIds) {
+                        val state = renderedWidgetState[id] ?: continue
+                        val options = manager.getAppWidgetOptions(id)
+                        val dims = getWidgetDimensions(appContext, options)
+                        val partialViews = RemoteViews(appContext.packageName, state.layoutResId)
+
+                        if (config.progressStyle != WidgetProgressStyle.NONE && !dims.isSingleRow) {
+                            val barW = ((dims.widthDp - 70).coerceIn(120, 320) * appContext.resources.displayMetrics.density).roundToInt()
+                            val barH = (14f * appContext.resources.displayMetrics.density).roundToInt()
+                            val trackColor = ColorUtils.setAlphaComponent(state.palette.primaryText, 64)
+                            val barBmp = WidgetRenderEngine.renderProgressBar(
+                                progress = progress,
+                                style = config.progressStyle,
+                                widthPx = barW,
+                                heightPx = barH,
+                                activeColor = state.palette.accent,
+                                trackColor = trackColor,
+                                wavePhase = wavePhaseCounter
+                            )
+                            if (barBmp != null) {
+                                partialViews.setImageViewBitmap(R.id.widget_progress_bar, barBmp)
+                            }
+                            if (state.layoutResId != R.layout.lune_widget_layout_2x2) {
+                                partialViews.setTextViewText(R.id.widget_time_current, formatTime(positionMs))
+                                partialViews.setTextViewText(R.id.widget_time_total, formatTime(safeDuration))
+                            }
+                        }
+
+                        if (state.layoutResId != R.layout.lune_widget_layout_2x2 && !dims.isSingleRow) {
+                            if (!lyricLine.isNullOrBlank()) {
+                                partialViews.setTextViewText(R.id.widget_lyric_line, lyricLine)
+                                partialViews.setViewVisibility(R.id.widget_lyric_line, View.VISIBLE)
+                                if (state.layoutResId == R.layout.lune_widget_layout) {
+                                    partialViews.setViewVisibility(R.id.widget_up_next_text, View.GONE)
+                                }
+                            } else {
+                                partialViews.setViewVisibility(R.id.widget_lyric_line, View.GONE)
+                            }
+                        }
+
+                        runCatching {
+                            manager.partiallyUpdateAppWidget(id, partialViews)
+                        }
+                    }
+                }
+            }
+        }
+
+        private suspend fun updateWidgetsInternal(
+            context: Context,
+            appWidgetIds: IntArray,
+            overrideSong: Song?,
+            overrideIsPlaying: Boolean?,
+            positionMs: Long?,
+            durationMs: Long?
+        ) = updateMutex.withLock {
+            val appWidgetManager = AppWidgetManager.getInstance(context)
+            val playbackManager = PlaybackManager.getInstance(context)
+            if (overrideSong == null && playbackManager.currentSong == null && !playbackManager.stateRestored) {
+                runCatching { playbackManager.restorePlaybackState() }
+            }
+
+            val song = overrideSong ?: playbackManager.currentSong
+            val isPlaying = overrideIsPlaying ?: playbackManager.isPlaying
+            val settings = SettingsManager.getInstance(context)
+            val isDark = isNightMode(context)
+            val config = settings.buildWidgetRenderConfig(isDark)
+
+            val rawArt = if (song != null) getCachedOrFetchArtwork(context, song) else null
+            val mediaKey = buildMediaKey(song)
+            val qualityBadge = if (song != null && (config.topChipMode == WidgetTopChipMode.AUDIO_QUALITY || config.topChipMode == WidgetTopChipMode.BOTH)) {
+                resolveAudioQualityBadge(context, song)
+            } else {
+                null
+            }
+
+            val upcomingSongs = if (song != null) resolveUpcomingSongs(context, playbackManager, song) else emptyList()
+            val posMs = positionMs ?: 0L
+            val durMs = (durationMs ?: song?.duration ?: 0L).coerceAtLeast(1L)
+            val lyricLine = if (song != null && config.liveLyricsEnabled) getCurrentLyricLine(song.id, posMs) else null
+
+            for (appWidgetId in appWidgetIds) {
+                val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
+                val dims = getWidgetDimensions(context, options)
+                val layoutResId = getWidgetLayoutResId(context, options)
+                val views = RemoteViews(context.packageName, layoutResId)
+
+                val density = context.resources.displayMetrics.density
+                val targetW = (dims.widthDp * density).roundToInt().coerceIn(180, 440)
+                val targetH = (dims.heightDp * density).roundToInt().coerceIn(90, 460)
+
+                val renderedBg = WidgetRenderEngine.renderBackground(
+                    context = context,
+                    mediaKey = mediaKey,
+                    artwork = rawArt,
+                    config = config,
+                    targetWidthPx = targetW,
+                    targetHeightPx = targetH
+                )
+
+                val palette = when (renderedBg) {
+                    is WidgetRenderedBackground.StaticBitmap -> renderedBg.palette
+                    is WidgetRenderedBackground.AnimatedFrames -> renderedBg.palette
+                }
+
+                // 1. Fondo y esquinas dinámicas
+                applyBackgroundAndCorners(context, views, renderedBg, config, targetW, targetH)
+
+                // 2. Click en raíz abre la app
+                val openAppIntent = Intent(context, Lune::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK
+                }
+                val openAppPendingIntent = PendingIntent.getActivity(
+                    context,
+                    0,
+                    openAppIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                views.setOnClickPendingIntent(R.id.widget_root, openAppPendingIntent)
+
+                // 3. Modo "Sin reproducción" inteligente vs Reproducción activa
+                if (song == null && config.smartIdleMode) {
+                    views.setViewVisibility(R.id.widget_active_container, View.GONE)
+                    views.setViewVisibility(R.id.widget_idle_container, View.VISIBLE)
+                    bindSmartIdleMode(context, views, layoutResId, palette)
+                } else {
+                    views.setViewVisibility(R.id.widget_idle_container, View.GONE)
+                    views.setViewVisibility(R.id.widget_active_container, View.VISIBLE)
+                    bindActiveWidget(
+                        context = context,
+                        views = views,
+                        layoutResId = layoutResId,
+                        dims = dims,
+                        song = song,
+                        isPlaying = isPlaying,
+                        rawArt = rawArt,
+                        mediaKey = mediaKey,
+                        config = config,
+                        settings = settings,
+                        palette = palette,
+                        qualityBadge = qualityBadge,
+                        upcomingSongs = upcomingSongs,
+                        positionMs = posMs,
+                        durationMs = durMs,
+                        lyricLine = lyricLine
+                    )
+                }
+
+                appWidgetManager.updateAppWidget(appWidgetId, views)
+                renderedWidgetState[appWidgetId] = WidgetRenderState(
+                    layoutResId = layoutResId,
+                    mediaKey = mediaKey,
+                    configHash = config.hashCode(),
+                    palette = palette
+                )
+            }
+        }
+
+        private fun applyBackgroundAndCorners(
+            context: Context,
+            views: RemoteViews,
+            renderedBg: WidgetRenderedBackground,
+            config: WidgetRenderConfig,
+            targetW: Int,
+            targetH: Int
+        ) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                views.setViewOutlinePreferredRadius(
+                    R.id.widget_root,
+                    config.cornerRadiusDp,
+                    TypedValue.COMPLEX_UNIT_DIP
                 )
             }
 
-            val isPortrait = context?.resources?.configuration?.orientation != android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            when (renderedBg) {
+                is WidgetRenderedBackground.StaticBitmap -> {
+                    views.setImageViewBitmap(R.id.widget_blur_bg, renderedBg.bitmap)
+                    views.setViewVisibility(R.id.widget_blur_bg, View.VISIBLE)
+                    views.setViewVisibility(R.id.widget_bg_flipper, View.GONE)
+                    views.setViewVisibility(R.id.widget_border_overlay, View.GONE)
+                }
+
+                is WidgetRenderedBackground.AnimatedFrames -> {
+                    views.setViewVisibility(R.id.widget_blur_bg, View.GONE)
+                    views.removeAllViews(R.id.widget_bg_flipper)
+                    for (frame in renderedBg.frames) {
+                        val frameRemote = RemoteViews(context.packageName, R.layout.lune_widget_agsl_frame)
+                        frameRemote.setImageViewBitmap(R.id.widget_agsl_frame_image, frame)
+                        views.addView(R.id.widget_bg_flipper, frameRemote)
+                    }
+                    views.setInt(R.id.widget_bg_flipper, "setFlipInterval", renderedBg.frameIntervalMs)
+                    views.setViewVisibility(R.id.widget_bg_flipper, View.VISIBLE)
+
+                    if (config.showBorder) {
+                        val overlay = WidgetRenderEngine.renderBorderOverlay(
+                            context = context,
+                            widthPx = targetW,
+                            heightPx = targetH,
+                            cornerRadiusDp = config.cornerRadiusDp,
+                            borderColor = renderedBg.palette.borderColor
+                        )
+                        views.setImageViewBitmap(R.id.widget_border_overlay, overlay)
+                        views.setViewVisibility(R.id.widget_border_overlay, View.VISIBLE)
+                    } else {
+                        views.setViewVisibility(R.id.widget_border_overlay, View.GONE)
+                    }
+                }
+            }
+        }
+
+        private fun bindSmartIdleMode(
+            context: Context,
+            views: RemoteViews,
+            layoutResId: Int,
+            palette: WidgetPalette
+        ) {
+            views.setTextColor(R.id.widget_idle_title, palette.primaryText)
+            views.setTextColor(R.id.widget_idle_shuffle, palette.primaryText)
+            views.setTextColor(R.id.widget_idle_favorites, palette.primaryText)
+
+            views.setOnClickPendingIntent(
+                R.id.widget_idle_shuffle,
+                getServicePendingIntent(context, MusicService.ACTION_IDLE_SHUFFLE_ALL)
+            )
+            views.setOnClickPendingIntent(
+                R.id.widget_idle_favorites,
+                getServicePendingIntent(context, MusicService.ACTION_IDLE_PLAY_FAVORITES)
+            )
+
+            if (layoutResId == R.layout.lune_widget_layout) {
+                views.setTextColor(R.id.widget_idle_resume, palette.primaryText)
+                views.setOnClickPendingIntent(
+                    R.id.widget_idle_resume,
+                    getServicePendingIntent(context, MusicService.ACTION_IDLE_RESUME)
+                )
+            }
+        }
+
+        private fun bindActiveWidget(
+            context: Context,
+            views: RemoteViews,
+            layoutResId: Int,
+            dims: WidgetDimensions,
+            song: Song?,
+            isPlaying: Boolean,
+            rawArt: Bitmap?,
+            mediaKey: String,
+            config: WidgetRenderConfig,
+            settings: SettingsManager,
+            palette: WidgetPalette,
+            qualityBadge: String?,
+            upcomingSongs: List<Song>,
+            positionMs: Long,
+            durationMs: Long,
+            lyricLine: String?
+        ) {
+            val density = context.resources.displayMetrics.density
+            val isMainLayout = layoutResId == R.layout.lune_widget_layout
+            val is2x2 = layoutResId == R.layout.lune_widget_layout_2x2
+
+            // Textos principales y colores de contraste
+            views.setTextColor(R.id.widget_title, palette.primaryText)
+            views.setTextColor(R.id.widget_artist, palette.secondaryText)
+            views.setTextViewText(R.id.widget_title, song?.title ?: context.getString(R.string.no_song_playing))
+            views.setTextViewText(R.id.widget_artist, song?.artist ?: "")
+
+            if (dims.isSingleRow) {
+                views.setViewVisibility(R.id.widget_title, View.GONE)
+                views.setViewVisibility(R.id.widget_artist, View.GONE)
+            } else {
+                views.setViewVisibility(R.id.widget_title, View.VISIBLE)
+                views.setViewVisibility(R.id.widget_artist, View.VISIBLE)
+            }
+
+            // Carátula física (Cuadrada, Circular, Vinilo, Funda+Vinilo, Estuche CD)
+            val coverHeightPx = when {
+                dims.isSingleRow -> (54f * density).roundToInt()
+                is2x2 -> (76f * density).roundToInt()
+                dims.isThreeColumns -> (84f * density).roundToInt()
+                else -> (102f * density).roundToInt()
+            }
+            val styledArt = WidgetRenderEngine.renderArtwork(
+                context = context,
+                mediaKey = mediaKey,
+                artwork = rawArt,
+                style = config.artworkStyle,
+                accentColor = palette.accent,
+                heightPx = coverHeightPx
+            )
+            if (styledArt != null) {
+                views.setImageViewBitmap(R.id.widget_cover, styledArt)
+            } else {
+                views.setImageViewResource(R.id.widget_cover, R.drawable.ic_lune_placeholder)
+            }
+
+            // Chips superiores (solo layout ancho de 4+ columnas)
+            if (isMainLayout) {
+                val showChipsRow = !dims.isTwoColumns && !dims.isThreeColumns &&
+                    !dims.isSingleRow && config.topChipMode != WidgetTopChipMode.NONE
+                if (!showChipsRow) {
+                    views.setViewVisibility(R.id.widget_top_chips_row, View.GONE)
+                } else {
+                    views.setViewVisibility(R.id.widget_top_chips_row, View.VISIBLE)
+
+                    val showOutput = config.topChipMode == WidgetTopChipMode.AUDIO_OUTPUT ||
+                        config.topChipMode == WidgetTopChipMode.BOTH
+                    val showQuality = (config.topChipMode == WidgetTopChipMode.AUDIO_QUALITY ||
+                        config.topChipMode == WidgetTopChipMode.BOTH) && !qualityBadge.isNullOrBlank()
+
+                    if (showOutput) {
+                        views.setViewVisibility(R.id.widget_output_pill, View.VISIBLE)
+                        views.setImageViewResource(R.id.widget_output_icon, getOutputIconRes(context))
+                        views.setTextViewText(R.id.widget_output_text, getOutputName(context))
+                        views.setTextColor(R.id.widget_output_text, palette.primaryText)
+                        views.setInt(R.id.widget_output_icon, "setColorFilter", palette.primaryText)
+                    } else {
+                        views.setViewVisibility(R.id.widget_output_pill, View.GONE)
+                    }
+
+                    if (showQuality && qualityBadge != null) {
+                        views.setViewVisibility(R.id.widget_quality_pill, View.VISIBLE)
+                        views.setTextViewText(R.id.widget_quality_text, qualityBadge)
+                        views.setTextColor(R.id.widget_quality_text, palette.accent)
+                    } else {
+                        views.setViewVisibility(R.id.widget_quality_pill, View.GONE)
+                    }
+                }
+            }
+
+            // Letra en vivo (.lrc) y línea "Siguiente:"
+            if (!is2x2) {
+                views.setTextColor(R.id.widget_lyric_line, palette.accent)
+                val showLyric = !dims.isSingleRow && !lyricLine.isNullOrBlank()
+                if (showLyric) {
+                    views.setTextViewText(R.id.widget_lyric_line, lyricLine)
+                    views.setViewVisibility(R.id.widget_lyric_line, View.VISIBLE)
+                } else {
+                    views.setViewVisibility(R.id.widget_lyric_line, View.GONE)
+                }
+
+                if (isMainLayout) {
+                    views.setTextColor(R.id.widget_up_next_text, palette.secondaryText)
+                    val firstNext = upcomingSongs.firstOrNull()
+                    val showUpNextLine = !dims.isSingleRow && !dims.isExpandedHeight &&
+                        !showLyric && config.showUpNextLine && firstNext != null
+                    if (showUpNextLine && firstNext != null) {
+                        views.setTextViewText(R.id.widget_up_next_text, "Siguiente: ${firstNext.title}")
+                        views.setViewVisibility(R.id.widget_up_next_text, View.VISIBLE)
+                    } else {
+                        views.setViewVisibility(R.id.widget_up_next_text, View.GONE)
+                    }
+                }
+            }
+
+            // Controles principales sincronizados con tema del reproductor o personalizados
+            val playStyle = resolvePlayButtonStyle(config, settings)
+            val playRes = when (playStyle) {
+                2 -> if (isPlaying) R.drawable.ic_widget_pause_circle else R.drawable.ic_widget_play_circle
+                3 -> if (isPlaying) R.drawable.ic_widget_pause_squircle else R.drawable.ic_widget_play_squircle
+                else -> if (isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play
+            }
+
+            views.setImageViewResource(R.id.widget_prev, R.drawable.ic_widget_prev)
+            views.setImageViewResource(R.id.widget_play_pause, playRes)
+            views.setImageViewResource(R.id.widget_next, R.drawable.ic_widget_next)
+
+            views.setInt(R.id.widget_prev, "setColorFilter", palette.primaryText)
+            views.setInt(R.id.widget_play_pause, "setColorFilter", if (playStyle == 1) palette.primaryText else palette.accent)
+            views.setInt(R.id.widget_next, "setColorFilter", palette.primaryText)
+
+            if (dims.isSingleRow && dims.isTwoColumns) {
+                views.setViewVisibility(R.id.widget_prev, View.GONE)
+                views.setViewVisibility(R.id.widget_next, View.GONE)
+            } else {
+                views.setViewVisibility(R.id.widget_prev, View.VISIBLE)
+                views.setViewVisibility(R.id.widget_next, View.VISIBLE)
+            }
+
+            views.setOnClickPendingIntent(
+                R.id.widget_play_pause,
+                getServicePendingIntent(context, if (isPlaying) MusicService.ACTION_PAUSE else MusicService.ACTION_PLAY)
+            )
+            views.setOnClickPendingIntent(R.id.widget_prev, getServicePendingIntent(context, MusicService.ACTION_PREVIOUS))
+            views.setOnClickPendingIntent(R.id.widget_next, getServicePendingIntent(context, MusicService.ACTION_NEXT))
+
+            // Slots rápidos configurables (en 2x3 y 4xN, cuando no es 1x2)
+            if (!is2x2) {
+                val allowQuickSlots = !dims.isTwoColumns && (!dims.isSingleRow || !dims.isThreeColumns)
+                bindQuickSlot(
+                    context = context,
+                    views = views,
+                    viewId = R.id.widget_slot_1,
+                    action = if (allowQuickSlots) config.quickSlot1 else WidgetQuickSlotAction.NONE,
+                    song = song,
+                    settings = settings,
+                    palette = palette
+                )
+                bindQuickSlot(
+                    context = context,
+                    views = views,
+                    viewId = R.id.widget_slot_2,
+                    action = if (allowQuickSlots) config.quickSlot2 else WidgetQuickSlotAction.NONE,
+                    song = song,
+                    settings = settings,
+                    palette = palette
+                )
+            }
+
+            // Barra de progreso (Línea fina / Onda)
+            val showProgress = song != null && !dims.isSingleRow && config.progressStyle != WidgetProgressStyle.NONE
+            if (showProgress && song != null) {
+                views.setViewVisibility(R.id.widget_progress_container, View.VISIBLE)
+                val safeDuration = durationMs.coerceAtLeast(song.duration.coerceAtLeast(1L))
+                val progress = (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+                val barW = ((dims.widthDp - 70).coerceIn(120, 320) * density).roundToInt()
+                val barH = ((if (is2x2) 10f else 14f) * density).roundToInt()
+                val trackColor = ColorUtils.setAlphaComponent(palette.primaryText, 64)
+                val barBmp = WidgetRenderEngine.renderProgressBar(
+                    progress = progress,
+                    style = config.progressStyle,
+                    widthPx = barW,
+                    heightPx = barH,
+                    activeColor = palette.accent,
+                    trackColor = trackColor,
+                    wavePhase = wavePhaseCounter
+                )
+                if (barBmp != null) {
+                    views.setImageViewBitmap(R.id.widget_progress_bar, barBmp)
+                }
+                if (!is2x2) {
+                    views.setTextViewText(R.id.widget_time_current, formatTime(positionMs))
+                    views.setTextViewText(R.id.widget_time_total, formatTime(safeDuration))
+                    views.setTextColor(R.id.widget_time_current, palette.secondaryText)
+                    views.setTextColor(R.id.widget_time_total, palette.secondaryText)
+                }
+            } else {
+                views.setViewVisibility(R.id.widget_progress_container, View.GONE)
+            }
+
+            // Mini-cola expandida (4x3 / 4x4)
+            if (isMainLayout) {
+                val showQueue = dims.isExpandedHeight && config.showExpandedQueue && upcomingSongs.isNotEmpty()
+                if (showQueue) {
+                    views.setViewVisibility(R.id.widget_queue_container, View.VISIBLE)
+                    views.setTextColor(R.id.widget_queue_header, palette.secondaryText)
+
+                    val rowIds = intArrayOf(R.id.widget_queue_row_1, R.id.widget_queue_row_2, R.id.widget_queue_row_3)
+                    val titleIds = intArrayOf(R.id.widget_queue_title_1, R.id.widget_queue_title_2, R.id.widget_queue_title_3)
+                    val artistIds = intArrayOf(R.id.widget_queue_artist_1, R.id.widget_queue_artist_2, R.id.widget_queue_artist_3)
+
+                    for (i in 0 until 3) {
+                        val item = upcomingSongs.getOrNull(i)
+                        if (item != null) {
+                            views.setViewVisibility(rowIds[i], View.VISIBLE)
+                            views.setTextViewText(titleIds[i], item.title)
+                            views.setTextViewText(artistIds[i], item.artist)
+                            views.setTextColor(titleIds[i], palette.primaryText)
+                            views.setTextColor(artistIds[i], palette.secondaryText)
+                            views.setOnClickPendingIntent(rowIds[i], getPlayQueueSongPendingIntent(context, item.id, i))
+                        } else {
+                            views.setViewVisibility(rowIds[i], View.GONE)
+                        }
+                    }
+                } else {
+                    views.setViewVisibility(R.id.widget_queue_container, View.GONE)
+                }
+            }
+        }
+
+        private fun bindQuickSlot(
+            context: Context,
+            views: RemoteViews,
+            viewId: Int,
+            action: WidgetQuickSlotAction,
+            song: Song?,
+            settings: SettingsManager,
+            palette: WidgetPalette
+        ) {
+            if (action == WidgetQuickSlotAction.NONE) {
+                views.setViewVisibility(viewId, View.GONE)
+                return
+            }
+            views.setViewVisibility(viewId, View.VISIBLE)
+
+            val inactiveColor = ColorUtils.setAlphaComponent(palette.primaryText, 190)
+            when (action) {
+                WidgetQuickSlotAction.FAVORITE -> {
+                    val isFav = song?.isFavorite == true
+                    views.setImageViewResource(viewId, if (isFav) R.drawable.ic_favorite else R.drawable.ic_favorite_border)
+                    views.setInt(viewId, "setColorFilter", if (isFav) palette.accent else inactiveColor)
+                    views.setOnClickPendingIntent(viewId, getServicePendingIntent(context, MusicService.ACTION_FAVORITE))
+                }
+
+                WidgetQuickSlotAction.SHUFFLE -> {
+                    val isShuffle = PlaybackManager.getInstance(context).isShuffle
+                    views.setImageViewResource(viewId, if (isShuffle) R.drawable.ic_shuffle_on else R.drawable.ic_shuffle)
+                    views.setInt(viewId, "setColorFilter", if (isShuffle) palette.accent else inactiveColor)
+                    views.setOnClickPendingIntent(viewId, getServicePendingIntent(context, MusicService.ACTION_SHUFFLE))
+                }
+
+                WidgetQuickSlotAction.REPEAT -> {
+                    val mode = settings.repeatMode
+                    val iconRes = if (mode == 1) R.drawable.ic_widget_repeat_one else R.drawable.ic_widget_repeat
+                    views.setImageViewResource(viewId, iconRes)
+                    views.setInt(viewId, "setColorFilter", if (mode != 0) palette.accent else inactiveColor)
+                    views.setOnClickPendingIntent(viewId, getServicePendingIntent(context, MusicService.ACTION_REPEAT))
+                }
+
+                WidgetQuickSlotAction.EQUALIZER -> {
+                    val eqOn = settings.isEqEnabled
+                    views.setImageViewResource(viewId, R.drawable.ic_widget_eq)
+                    views.setInt(viewId, "setColorFilter", if (eqOn) palette.accent else inactiveColor)
+                    views.setOnClickPendingIntent(viewId, getServicePendingIntent(context, MusicService.ACTION_TOGGLE_EQ))
+                }
+
+                WidgetQuickSlotAction.NONE -> Unit
+            }
+        }
+
+        private fun resolvePlayButtonStyle(config: WidgetRenderConfig, settings: SettingsManager): Int {
+            return if (config.controlsThemeMode == WidgetControlsThemeMode.SYNC_WITH_PLAYER) {
+                when {
+                    settings.isControlsFilled && settings.controlsIconStyle == 2 -> 3
+                    settings.isControlsFilled -> 2
+                    else -> 1
+                }
+            } else {
+                config.customPlayButtonStyle.coerceIn(1, 3)
+            }
+        }
+
+        private fun resolveUpcomingSongs(
+            context: Context,
+            playbackManager: PlaybackManager,
+            currentSong: Song
+        ): List<Song> {
+            val result = ArrayList<Song>(3)
+            val seenIds = HashSet<Long>().apply { add(currentSong.id) }
+
+            val snapshot = upcomingQueueSnapshot
+            for (s in snapshot) {
+                if (seenIds.add(s.id)) {
+                    result.add(s)
+                    if (result.size >= 3) return result
+                }
+            }
+
+            playbackManager.getNextSong()?.let { next ->
+                if (seenIds.add(next.id)) {
+                    result.add(next)
+                }
+            }
+
+            if (result.size < 3) {
+                runCatching {
+                    val hidden = SettingsManager.getInstance(context).hiddenFolders
+                    val all = MusicProvider(context).getCachedSongs()
+                        .filter { !hidden.contains(it.folderName) }
+                    val idx = all.indexOfFirst { it.id == currentSong.id }
+                    if (idx >= 0) {
+                        for (offset in 1..6) {
+                            val candidate = all.getOrNull(idx + offset) ?: break
+                            if (seenIds.add(candidate.id)) {
+                                result.add(candidate)
+                                if (result.size >= 3) break
+                            }
+                        }
+                    }
+                }
+            }
+            return result
+        }
+
+        private suspend fun getCachedOrFetchArtwork(context: Context, song: Song): Bitmap? {
+            rawArtworkCache.get(song.id)?.let { if (!it.isRecycled) return it }
+            val fetched = fetchAlbumArt(context, song)
+            if (fetched != null) {
+                rawArtworkCache.put(song.id, fetched)
+            }
+            return fetched
+        }
+
+        private fun resolveAudioQualityBadge(context: Context, song: Song): String? {
+            qualityBadgeCache.get(song.id)?.let { return it }
+
+            val ext = song.format.takeIf { it.isNotBlank() }?.uppercase(Locale.US)
+                ?: File(song.path).extension.takeIf { it.isNotBlank() }?.uppercase(Locale.US)
+                ?: "AUDIO"
+
+            var bitrateKbps: Int? = null
+            var sampleRateKhz: String? = null
+            val retriever = MediaMetadataRetriever()
+            try {
+                if (song.uri.scheme == "file" && song.path.isNotBlank() && File(song.path).exists()) {
+                    retriever.setDataSource(song.path)
+                } else {
+                    retriever.setDataSource(context, song.uri)
+                }
+                val br = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull()
+                if (br != null && br > 0) {
+                    bitrateKbps = (br / 1000).coerceAtLeast(1)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val sr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)?.toIntOrNull()
+                    if (sr != null && sr >= 44100) {
+                        val khz = sr / 1000f
+                        sampleRateKhz = if (khz % 1f == 0f) "${khz.toInt()}kHz" else String.format(Locale.US, "%.1fkHz", khz)
+                    }
+                }
+            } catch (_: Exception) {
+            } finally {
+                runCatching { retriever.release() }
+            }
+
+            val badge = when {
+                ext in setOf("FLAC", "WAV", "WV", "ALAC", "DSF", "DFF") && sampleRateKhz != null ->
+                    "$ext · $sampleRateKhz"
+                bitrateKbps != null ->
+                    "$ext · ${bitrateKbps}k"
+                else -> ext
+            }
+            qualityBadgeCache.put(song.id, badge)
+            return badge
+        }
+
+        private fun parseLrcLyrics(raw: String?): List<SyncedLyricLine> {
+            if (raw.isNullOrBlank()) return emptyList()
+            val regex = Regex("""\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?]""")
+            val out = ArrayList<SyncedLyricLine>()
+            raw.lineSequence().forEach { line ->
+                val matches = regex.findAll(line).toList()
+                if (matches.isEmpty()) return@forEach
+                val text = line.replace(regex, "").trim()
+                if (text.isEmpty()) return@forEach
+                for (m in matches) {
+                    val min = m.groupValues[1].toLongOrNull() ?: continue
+                    val sec = m.groupValues[2].toLongOrNull() ?: continue
+                    val fracRaw = m.groupValues.getOrNull(3).orEmpty()
+                    val ms = when (fracRaw.length) {
+                        1 -> (fracRaw.toLongOrNull() ?: 0L) * 100L
+                        2 -> (fracRaw.toLongOrNull() ?: 0L) * 10L
+                        3 -> fracRaw.toLongOrNull() ?: 0L
+                        else -> 0L
+                    }
+                    out.add(SyncedLyricLine(min * 60_000L + sec * 1_000L + ms, text))
+                }
+            }
+            out.sortBy { it.timeMs }
+            return out
+        }
+
+        private fun getCurrentLyricLine(songId: Long, positionMs: Long): String? {
+            if (songId != activeLyricsSongId) return null
+            val lines = parsedLyrics
+            if (lines.isEmpty()) return null
+            var lo = 0
+            var hi = lines.lastIndex
+            var best = -1
+            while (lo <= hi) {
+                val mid = (lo + hi) ushr 1
+                if (lines[mid].timeMs <= positionMs + 150L) {
+                    best = mid
+                    lo = mid + 1
+                } else {
+                    hi = mid - 1
+                }
+            }
+            return if (best >= 0) lines[best].text else null
+        }
+
+        private fun buildMediaKey(song: Song?): String =
+            if (song == null) "idle" else "${song.id}_${song.albumId}_${song.coverUrl.orEmpty()}"
+
+        private fun isNightMode(context: Context): Boolean {
+            val settings = SettingsManager.getInstance(context)
+            return when (settings.themeMode) {
+                1 -> false
+                2 -> true
+                else -> (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+            }
+        }
+
+        private fun formatTime(ms: Long): String {
+            val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
+            val minutes = totalSeconds / 60L
+            val seconds = totalSeconds % 60L
+            return String.format(Locale.US, "%d:%02d", minutes, seconds)
+        }
+
+        fun getWidgetDimensions(context: Context?, options: Bundle): WidgetDimensions {
+            val colSpan = options.getInt("semAppWidgetColumnSpan", -1)
+            val rowSpan = options.getInt("semAppWidgetRowSpan", -1)
+
+            val isPortrait = context?.resources?.configuration?.orientation != Configuration.ORIENTATION_LANDSCAPE
             val minW = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
             val maxW = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0)
             val minH = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
@@ -156,208 +953,42 @@ class LuneWidgetProvider : AppWidgetProvider() {
                 if (minW > 0) minW else maxW
             } else {
                 if (maxW > 0) maxW else minW
-            }.let { if (it > 0) it else 250 }
+            }.let { if (it > 0) it else 280 }
 
             val heightDp = if (isPortrait) {
                 if (maxH > 0) maxH else minH
             } else {
                 if (minH > 0) minH else maxH
-            }.let { if (it > 0) it else 110 }
+            }.let { if (it > 0) it else 120 }
 
-            val isSingleRow = heightDp < 95
-            val isTwoColumns = widthDp < 170
-            val isThreeColumns = widthDp in 170..245
+            if (rowSpan > 0 && colSpan > 0) {
+                return WidgetDimensions(
+                    widthDp = widthDp,
+                    heightDp = heightDp,
+                    isSingleRow = rowSpan == 1,
+                    isTwoColumns = colSpan <= 2,
+                    isThreeColumns = colSpan == 3,
+                    isExpandedHeight = rowSpan >= 3 || heightDp >= 190
+                )
+            }
 
             return WidgetDimensions(
-                isSingleRow = isSingleRow,
-                isTwoColumns = isTwoColumns,
-                isThreeColumns = isThreeColumns
+                widthDp = widthDp,
+                heightDp = heightDp,
+                isSingleRow = heightDp < 95,
+                isTwoColumns = widthDp < 170,
+                isThreeColumns = widthDp in 170..245,
+                isExpandedHeight = heightDp >= 190
             )
         }
 
-        fun getWidgetLayoutResId(context: Context, options: android.os.Bundle): Int {
+        fun getWidgetLayoutResId(context: Context, options: Bundle): Int {
             val dims = getWidgetDimensions(context, options)
             return when {
                 !dims.isSingleRow && dims.isTwoColumns -> R.layout.lune_widget_layout_2x2
                 !dims.isSingleRow && dims.isThreeColumns -> R.layout.lune_widget_layout_2x3
                 else -> R.layout.lune_widget_layout
             }
-        }
-
-        fun getWidgetLayoutResId(options: android.os.Bundle): Int {
-            val colSpan = options.getInt("semAppWidgetColumnSpan", -1)
-            val rowSpan = options.getInt("semAppWidgetRowSpan", -1)
-            val minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
-            val minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
-
-            val isSingleRow = if (rowSpan > 0) rowSpan == 1 else (minHeight in 1..94)
-            val isTwoColumns = if (colSpan > 0) colSpan <= 2 else (minWidth in 1..169)
-            val isThreeColumns = if (colSpan > 0) colSpan == 3 else (minWidth in 170..245)
-
-            return when {
-                !isSingleRow && isTwoColumns -> R.layout.lune_widget_layout_2x2
-                !isSingleRow && isThreeColumns -> R.layout.lune_widget_layout_2x3
-                else -> R.layout.lune_widget_layout
-            }
-        }
-
-        fun applyWidgetResponsiveLayout(context: Context, views: RemoteViews, options: android.os.Bundle) {
-            val dims = getWidgetDimensions(context, options)
-
-            // Output pill badge: visible only in wide widgets (4+ columns)
-            if (dims.isTwoColumns || dims.isThreeColumns) {
-                views.setViewVisibility(R.id.widget_output_pill, android.view.View.GONE)
-            } else {
-                views.setViewVisibility(R.id.widget_output_pill, android.view.View.VISIBLE)
-            }
-
-            // Song title & artist: visible in 2-row widgets (2x4, 2x3, 2x2)
-            if (dims.isSingleRow) {
-                views.setViewVisibility(R.id.widget_title, android.view.View.GONE)
-                views.setViewVisibility(R.id.widget_artist, android.view.View.GONE)
-            } else {
-                views.setViewVisibility(R.id.widget_title, android.view.View.VISIBLE)
-                views.setViewVisibility(R.id.widget_artist, android.view.View.VISIBLE)
-            }
-
-            // Playback controls: all 3 controls (Previous, Play/Pause, Next) are visible in 4x2, 4x1, 3x2, 3x1, 2x2.
-            // Only in 1x2 (1 row, 2 cols), Previous and Next are hidden.
-            if (dims.isSingleRow && dims.isTwoColumns) {
-                views.setViewVisibility(R.id.widget_prev, android.view.View.GONE)
-                views.setViewVisibility(R.id.widget_next, android.view.View.GONE)
-            } else {
-                views.setViewVisibility(R.id.widget_prev, android.view.View.VISIBLE)
-                views.setViewVisibility(R.id.widget_next, android.view.View.VISIBLE)
-            }
-
-            views.setImageViewResource(R.id.widget_prev, R.drawable.ic_widget_prev)
-            views.setImageViewResource(R.id.widget_next, R.drawable.ic_widget_next)
-        }
-
-        fun applyWidgetResponsiveLayout(views: RemoteViews, options: android.os.Bundle) {
-            val colSpan = options.getInt("semAppWidgetColumnSpan", -1)
-            val rowSpan = options.getInt("semAppWidgetRowSpan", -1)
-            val minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
-            val minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
-
-            val isSingleRow = if (rowSpan > 0) rowSpan == 1 else (minHeight in 1..94)
-            val isTwoColumns = if (colSpan > 0) colSpan <= 2 else (minWidth in 1..169)
-            val isThreeColumns = if (colSpan > 0) colSpan == 3 else (minWidth in 170..245)
-
-            // Output pill badge: visible only in 4-column widgets (1x4, 2x4)
-            if (isTwoColumns || isThreeColumns) {
-                views.setViewVisibility(R.id.widget_output_pill, android.view.View.GONE)
-            } else {
-                views.setViewVisibility(R.id.widget_output_pill, android.view.View.VISIBLE)
-            }
-
-            // Song title & artist: visible in 2-row widgets (2x4, 2x3, 2x2)
-            if (isSingleRow) {
-                views.setViewVisibility(R.id.widget_title, android.view.View.GONE)
-                views.setViewVisibility(R.id.widget_artist, android.view.View.GONE)
-            } else {
-                views.setViewVisibility(R.id.widget_title, android.view.View.VISIBLE)
-                views.setViewVisibility(R.id.widget_artist, android.view.View.VISIBLE)
-            }
-
-            // Playback controls: in 1x2 (1 row, 2 cols), only Play/Pause is shown. In 2x2, 2x3, 2x4, 1x3, 1x4, all 3 are shown.
-            if (isSingleRow && isTwoColumns) {
-                views.setViewVisibility(R.id.widget_prev, android.view.View.GONE)
-                views.setViewVisibility(R.id.widget_next, android.view.View.GONE)
-            } else {
-                views.setViewVisibility(R.id.widget_prev, android.view.View.VISIBLE)
-                views.setViewVisibility(R.id.widget_next, android.view.View.VISIBLE)
-            }
-
-            views.setImageViewResource(R.id.widget_prev, R.drawable.ic_widget_prev)
-            views.setImageViewResource(R.id.widget_next, R.drawable.ic_widget_next)
-        }
-
-        fun updateAppWidget(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int) {
-            val playbackManager = PlaybackManager.getInstance(context)
-            if (playbackManager.currentSong == null && !playbackManager.stateRestored) {
-                try {
-                    playbackManager.restorePlaybackState()
-                } catch (e: Exception) {
-                    android.util.Log.e("LuneWidget", "Failed to restore playback state: ${e.message}", e)
-                }
-            }
-            val currentSong = playbackManager.currentSong
-            val isPlaying = playbackManager.isPlaying
-            val settingsManager = SettingsManager.getInstance(context)
-
-            val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
-            val layoutResId = getWidgetLayoutResId(context, options)
-            val views = RemoteViews(context.packageName, layoutResId)
-
-            applyWidgetStyling(context, views, settingsManager)
-            applyWidgetResponsiveLayout(context, views, options)
-
-            val openAppIntent = Intent(context, Lune::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK
-            }
-            val openAppPendingIntent = PendingIntent.getActivity(context, 0, openAppIntent, PendingIntent.FLAG_IMMUTABLE)
-            views.setOnClickPendingIntent(R.id.widget_root, openAppPendingIntent)
-
-            if (currentSong != null) {
-                views.setTextViewText(R.id.widget_title, currentSong.title)
-                views.setTextViewText(R.id.widget_artist, currentSong.artist)
-
-                views.setImageViewResource(R.id.widget_play_pause,
-                    if (isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play)
-
-                views.setImageViewResource(R.id.widget_output_icon, getOutputIconRes(context))
-                views.setTextViewText(R.id.widget_output_text, getOutputName(context))
-
-                val art = runBlocking(Dispatchers.IO) {
-                    fetchAlbumArt(context, currentSong)
-                }
-                if (art != null) {
-                    val coverBitmap = when {
-                        settingsManager.widgetCircularCover && settingsManager.widgetVinylCover ->
-                            getVinylRecordBitmap(art)
-                        settingsManager.widgetCircularCover ->
-                            getCircularBitmap(art)
-                        else ->
-                            getSquareScaledBitmap(art)
-                    }
-                    views.setImageViewBitmap(R.id.widget_cover, coverBitmap)
-
-                    if (!settingsManager.widgetUseSolidBackground) {
-                        val blurRadius = (settingsManager.widgetBackgroundBlur * 0.5f).toInt().coerceIn(3, 50)
-                        val blurBitmap = getBlurredBitmap(
-                            context,
-                            art,
-                            blurRadius,
-                            28,
-                            settingsManager.widgetBackgroundDarkness
-                        )
-                        views.setImageViewBitmap(R.id.widget_blur_bg, blurBitmap)
-                        views.setViewVisibility(R.id.widget_blur_bg, android.view.View.VISIBLE)
-                    }
-                } else {
-                    views.setImageViewResource(R.id.widget_cover, R.drawable.ic_lune_placeholder)
-                    if (!settingsManager.widgetUseSolidBackground) {
-                        views.setViewVisibility(R.id.widget_blur_bg, android.view.View.GONE)
-                    }
-                }
-            } else {
-                views.setTextViewText(R.id.widget_title, context.getString(R.string.no_song_playing))
-                views.setTextViewText(R.id.widget_artist, "")
-
-
-                views.setImageViewResource(R.id.widget_play_pause, R.drawable.ic_widget_play)
-                views.setImageViewResource(R.id.widget_cover, R.drawable.ic_lune_placeholder)
-                if (!settingsManager.widgetUseSolidBackground) {
-                    views.setViewVisibility(R.id.widget_blur_bg, android.view.View.GONE)
-                }
-            }
-
-            views.setOnClickPendingIntent(R.id.widget_play_pause, getServicePendingIntent(context, MusicService.ACTION_PLAY_PAUSE))
-            views.setOnClickPendingIntent(R.id.widget_prev, getServicePendingIntent(context, MusicService.ACTION_PREVIOUS))
-            views.setOnClickPendingIntent(R.id.widget_next, getServicePendingIntent(context, MusicService.ACTION_NEXT))
-
-            appWidgetManager.updateAppWidget(appWidgetId, views)
         }
 
         fun getServicePendingIntent(context: Context, action: String): PendingIntent {
@@ -381,16 +1012,39 @@ class LuneWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        private fun getPlayQueueSongPendingIntent(context: Context, songId: Long, rowIndex: Int): PendingIntent {
+            val intent = Intent(context, MusicService::class.java).apply {
+                action = MusicService.ACTION_PLAY_QUEUE_SONG
+                putExtra(MusicService.EXTRA_SONG_ID, songId)
+            }
+            val requestCode = 40_000 + rowIndex
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                PendingIntent.getForegroundService(
+                    context,
+                    requestCode,
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            } else {
+                PendingIntent.getService(
+                    context,
+                    requestCode,
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            }
+        }
+
         suspend fun fetchAlbumArt(context: Context, song: Song): Bitmap? {
             val loader = coil.Coil.imageLoader(context)
-            val artUri = if (song.coverUrl != null) {
-                Uri.parse(song.coverUrl)
-            } else if (song.albumArtUri != null) {
-                song.albumArtUri
-            } else if (song.albumId > 0) {
-                ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), song.albumId)
-            } else {
-                song.uri
+            val artUri = when {
+                song.coverUrl != null -> Uri.parse(song.coverUrl)
+                song.albumArtUri != null -> song.albumArtUri
+                song.albumId > 0 -> ContentUris.withAppendedId(
+                    Uri.parse("content://media/external/audio/albumart"),
+                    song.albumId
+                )
+                else -> song.uri
             }
             val request = coil.request.ImageRequest.Builder(context)
                 .data(artUri)
@@ -412,21 +1066,22 @@ class LuneWidgetProvider : AppWidgetProvider() {
             }
 
             if (bitmap == null) {
+                val retriever = MediaMetadataRetriever()
                 try {
-                    val retriever = MediaMetadataRetriever()
-                    if (song.uri.scheme == "file" && song.path.isNotBlank() && java.io.File(song.path).exists()) {
+                    if (song.uri.scheme == "file" && song.path.isNotBlank() && File(song.path).exists()) {
                         retriever.setDataSource(song.path)
                     } else {
                         retriever.setDataSource(context, song.uri)
                     }
                     val pic = retriever.embeddedPicture
-                    retriever.release()
                     if (pic != null) {
                         bitmap = BitmapFactory.decodeByteArray(pic, 0, pic.size)
                     }
-                } catch (_: Exception) {}
+                } catch (_: Exception) {
+                } finally {
+                    runCatching { retriever.release() }
+                }
             }
-
             return bitmap
         }
 
@@ -435,9 +1090,12 @@ class LuneWidgetProvider : AppWidgetProvider() {
             val devices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
             for (device in devices) {
                 when (device.type) {
-                    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> return R.drawable.ic_bluetooth
-                    AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET -> return R.drawable.ic_headphones
-                    else -> { /* Catch-all fallback block to suppress compiler warnings on unhandled constants */ }
+                    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+                    AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> return R.drawable.ic_bluetooth
+                    AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                    AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                    AudioDeviceInfo.TYPE_USB_HEADSET -> return R.drawable.ic_headphones
+                    else -> Unit
                 }
             }
             return R.drawable.ic_speaker
@@ -448,340 +1106,49 @@ class LuneWidgetProvider : AppWidgetProvider() {
             val devices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
             for (device in devices) {
                 when (device.type) {
-                    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> return context.getString(R.string.output_bluetooth)
-                    AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET -> return context.getString(R.string.output_headphones)
-                    else -> { /* Catch-all fallback block to suppress compiler warnings on unhandled constants */ }
+                    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+                    AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> return context.getString(R.string.output_bluetooth)
+                    AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                    AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                    AudioDeviceInfo.TYPE_USB_HEADSET -> return context.getString(R.string.output_headphones)
+                    else -> Unit
                 }
             }
             return context.getString(R.string.output_speaker)
         }
 
+        // =====================================================================
+        // WRAPPERS DE COMPATIBILIDAD LEGACY (para mantener compilación antes de Tanda 3)
+        // =====================================================================
 
-        fun isColorLight(color: Int): Boolean {
-            val darkness = 1 - (0.299 * android.graphics.Color.red(color) + 0.587 * android.graphics.Color.green(color) + 0.114 * android.graphics.Color.blue(color)) / 255
-            return darkness < 0.45
+        fun updateAppWidget(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int) {
+            requestFullUpdate(context)
         }
 
-        fun getSolidColorBitmap(color: Int, width: Int = 360, height: Int = 200, cornerRadius: Int = 28): Bitmap {
-            val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(output)
-            val paint = Paint().apply {
-                isAntiAlias = true
-                this.color = color
-            }
-            val rectF = RectF(0f, 0f, width.toFloat(), height.toFloat())
-            val roundPx = cornerRadius.toFloat()
-            canvas.drawRoundRect(rectF, roundPx, roundPx, paint)
-            return output
-        }
+        fun isColorLight(@ColorInt color: Int): Boolean =
+            ColorUtils.calculateLuminance(color) > 0.45
 
         fun getCircularBitmap(bitmap: Bitmap, maxDim: Int = 450): Bitmap {
-            val scaledBitmap = if (bitmap.width > maxDim || bitmap.height > maxDim || bitmap.width != bitmap.height) {
-                val size = Math.min(bitmap.width, Math.min(bitmap.height, maxDim))
-                val x = (bitmap.width - size) / 2
-                val y = (bitmap.height - size) / 2
-                val square = Bitmap.createBitmap(bitmap, x, y, size, size)
-                if (size != maxDim) Bitmap.createScaledBitmap(square, maxDim, maxDim, true) else square
-            } else bitmap
-
-            val size = scaledBitmap.width
-            val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(output)
-            val paint = Paint().apply { isAntiAlias = true }
-            val radius = size / 2f
-            canvas.drawARGB(0, 0, 0, 0)
-            paint.color = android.graphics.Color.BLACK
-            canvas.drawCircle(radius, radius, radius, paint)
-            paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
-            canvas.drawBitmap(scaledBitmap, 0f, 0f, paint)
-
-            if (scaledBitmap != bitmap) {
-                scaledBitmap.recycle()
+            val size = maxDim.coerceIn(72, 280)
+            val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(out)
+            val scaled = Bitmap.createScaledBitmap(bitmap, size, size, true)
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                shader = android.graphics.BitmapShader(scaled, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP)
             }
-            return output
+            canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
+            if (scaled != bitmap) scaled.recycle()
+            return out
         }
 
-        fun getVinylRecordBitmap(bitmap: Bitmap, size: Int = 450): Bitmap {
-            val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(output)
-            val center = size / 2f
-
-            // 1. Vinyl disc black base
-            val discPaint = Paint().apply {
-                isAntiAlias = true
-                color = android.graphics.Color.parseColor("#101010")
-            }
-            canvas.drawCircle(center, center, center, discPaint)
-
-            // 2. Concentric grooves
-            val groovePaint = Paint().apply {
-                isAntiAlias = true
-                style = Paint.Style.STROKE
-                strokeWidth = 1.5f
-            }
-            val grooveFractions = floatArrayOf(0.92f, 0.85f, 0.78f, 0.70f, 0.63f)
-            for (fraction in grooveFractions) {
-                groovePaint.color = android.graphics.Color.argb(
-                    if (fraction == 0.85f || fraction == 0.70f) 22 else 14,
-                    255, 255, 255
-                )
-                canvas.drawCircle(center, center, center * fraction, groovePaint)
-            }
-
-            // 3. Center circular album art (scaled to 55% diameter)
-            val artSize = (size * 0.55f).toInt()
-            val circularArt = getCircularBitmap(bitmap, artSize)
-            val scaledArt = if (circularArt.width != artSize) {
-                Bitmap.createScaledBitmap(circularArt, artSize, artSize, true)
-            } else circularArt
-
-            val artOffset = (size - artSize) / 2f
-            canvas.drawBitmap(scaledArt, artOffset, artOffset, null)
-            if (scaledArt != circularArt) {
-                scaledArt.recycle()
-            }
-            circularArt.recycle()
-
-            // 4. Subtle ring around center art
-            val ringPaint = Paint().apply {
-                isAntiAlias = true
-                style = Paint.Style.STROKE
-                strokeWidth = 2f
-                color = android.graphics.Color.parseColor("#252525")
-            }
-            canvas.drawCircle(center, center, artSize / 2f, ringPaint)
-
-            // 5. Center spindle hole
-            val holePaint = Paint().apply {
-                isAntiAlias = true
-                color = android.graphics.Color.parseColor("#101010")
-            }
-            val holeBorderPaint = Paint().apply {
-                isAntiAlias = true
-                style = Paint.Style.STROKE
-                strokeWidth = 1.5f
-                color = android.graphics.Color.argb(60, 255, 255, 255)
-            }
-            canvas.drawCircle(center, center, 10f, holePaint)
-            canvas.drawCircle(center, center, 10f, holeBorderPaint)
-
-            return output
-        }
-
-        fun getSquareScaledBitmap(bitmap: Bitmap, maxDim: Int = 450): Bitmap {
-            val scaledBitmap = if (bitmap.width > maxDim || bitmap.height > maxDim || bitmap.width != bitmap.height) {
-                val size = Math.min(bitmap.width, bitmap.height)
-                val x = (bitmap.width - size) / 2
-                val y = (bitmap.height - size) / 2
-                val square = Bitmap.createBitmap(bitmap, x, y, size, size)
-                val targetSize = Math.min(size, maxDim)
-                if (square.width != targetSize) {
-                    val scaled = Bitmap.createScaledBitmap(square, targetSize, targetSize, true)
-                    if (square != bitmap) square.recycle()
-                    scaled
-                } else {
-                    square
-                }
-            } else {
-                bitmap
-            }
-            return scaledBitmap
-        }
-
-        fun getRoundedCornerBitmap(bitmap: Bitmap, pixels: Int): Bitmap {
-            val maxDim = 320
-            val scaledBitmap = if (bitmap.width > maxDim || bitmap.height > maxDim) {
-                val aspect = bitmap.width.toFloat() / bitmap.height.toFloat()
-                val targetW = if (aspect >= 1f) maxDim else (maxDim * aspect).toInt()
-                val targetH = if (aspect <= 1f) maxDim else (maxDim / aspect).toInt()
-                Bitmap.createScaledBitmap(bitmap, Math.max(1, targetW), Math.max(1, targetH), true)
-            } else bitmap
-
-            val output = Bitmap.createBitmap(scaledBitmap.width, scaledBitmap.height, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(output)
-            val paint = Paint().apply { isAntiAlias = true }
-            val rect = Rect(0, 0, scaledBitmap.width, scaledBitmap.height)
-            val rectF = RectF(rect)
-            val roundPx = pixels.toFloat()
-            canvas.drawARGB(0, 0, 0, 0)
-            paint.color = -0xbdbdbe
-            canvas.drawRoundRect(rectF, roundPx, roundPx, paint)
-            paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
-            canvas.drawBitmap(scaledBitmap, rect, rect, paint)
-
-            if (scaledBitmap != bitmap) {
-                scaledBitmap.recycle()
-            }
-            return output
-        }
-
-        fun fastBlur(sentBitmap: Bitmap, scale: Float, radius: Int): Bitmap? {
-            var width = Math.round(sentBitmap.width * scale)
-            var height = Math.round(sentBitmap.height * scale)
-            val bitmap = Bitmap.createScaledBitmap(sentBitmap, width, height, false).copy(sentBitmap.config ?: Bitmap.Config.ARGB_8888, true)
-            
-            if (radius < 1) {
-                return null
-            }
-            val w = bitmap.width
-            val h = bitmap.height
-            val pix = IntArray(w * h)
-            bitmap.getPixels(pix, 0, w, 0, 0, w, h)
-            val wm = w - 1
-            val hm = h - 1
-            val wh = w * h
-            val div = radius + radius + 1
-            val r = IntArray(wh)
-            val g = IntArray(wh)
-            val b = IntArray(wh)
-            var rsum: Int; var gsum: Int; var bsum: Int; var x: Int; var y: Int; var i: Int; var p: Int; var yp: Int; var yi: Int; var yw: Int
-            val vmin = IntArray(Math.max(w, h))
-            var divsum = div + 1 shr 1
-            divsum *= divsum
-            val dv = IntArray(256 * divsum)
-            i = 0
-            while (i < 256 * divsum) {
-                dv[i] = i / divsum
-                i++
-            }
-            yi = 0; yw = yi
-            val stack = Array(div) { IntArray(3) }
-            var stackpointer: Int; var stackstart: Int; var sir: IntArray; var rbs: Int
-            val r1 = radius + 1
-            var routsum: Int; var goutsum: Int; var boutsum: Int; var rinsum: Int; var ginsum: Int; var binsum: Int
-            y = 0
-            while (y < h) {
-                bsum = 0; gsum = bsum; rsum = gsum; boutsum = rsum; goutsum = boutsum; routsum = goutsum; binsum = routsum; ginsum = binsum; rinsum = ginsum
-                i = -radius
-                while (i <= radius) {
-                    p = pix[yi + Math.min(wm, Math.max(i, 0))]
-                    sir = stack[i + radius]
-                    sir[0] = p and 0xff0000 shr 16
-                    sir[1] = p and 0x00ff00 shr 8
-                    sir[2] = p and 0x0000ff
-                    rbs = r1 - Math.abs(i)
-                    rsum += sir[0] * rbs
-                    gsum += sir[1] * rbs
-                    bsum += sir[2] * rbs
-                    if (i > 0) {
-                        rinsum += sir[0]; ginsum += sir[1]; binsum += sir[2]
-                    } else {
-                        routsum += sir[0]; goutsum += sir[1]; boutsum += sir[2]
-                    }
-                    i++
-                }
-                stackpointer = radius
-                x = 0
-                while (x < w) {
-                    r[yi] = dv[rsum]; g[yi] = dv[gsum]; b[yi] = dv[bsum]
-                    rsum -= routsum; gsum -= goutsum; bsum -= boutsum
-                    stackstart = stackpointer - radius + div
-                    sir = stack[stackstart % div]
-                    routsum -= sir[0]; goutsum -= sir[1]; boutsum -= sir[2]
-                    if (y == 0) {
-                        vmin[x] = Math.min(x + radius + 1, wm)
-                    }
-                    p = pix[yw + vmin[x]]
-                    sir[0] = p and 0xff0000 shr 16; sir[1] = p and 0x00ff00 shr 8; sir[2] = p and 0x0000ff
-                    rinsum += sir[0]; ginsum += sir[1]; binsum += sir[2]
-                    rsum += rinsum; gsum += ginsum; bsum += binsum
-                    stackpointer = (stackpointer + 1) % div
-                    sir = stack[stackpointer % div]
-                    routsum += sir[0]; goutsum += sir[1]; boutsum += sir[2]
-                    rinsum -= sir[0]; ginsum -= sir[1]; binsum -= sir[2]
-                    yi++; x++
-                }
-                yw += w; y++
-            }
-            x = 0
-            while (x < w) {
-                bsum = 0; gsum = bsum; rsum = gsum; boutsum = rsum; goutsum = boutsum; routsum = goutsum; binsum = routsum; ginsum = binsum; rinsum = ginsum
-                yp = -radius * w
-                i = -radius
-                while (i <= radius) {
-                    yi = Math.max(0, yp) + x
-                    sir = stack[i + radius]
-                    sir[0] = r[yi]; sir[1] = g[yi]; sir[2] = b[yi]
-                    rbs = r1 - Math.abs(i)
-                    rsum += r[yi] * rbs; gsum += g[yi] * rbs; bsum += b[yi] * rbs
-                    if (i > 0) {
-                        rinsum += sir[0]; ginsum += sir[1]; binsum += sir[2]
-                    } else {
-                        routsum += sir[0]; goutsum += sir[1]; boutsum += sir[2]
-                    }
-                    if (i < hm) {
-                        yp += w
-                    }
-                    i++
-                }
-                yi = x
-                stackpointer = radius
-                y = 0
-                while (y < h) {
-                    pix[yi] = -0x1000000 and pix[yi] or (dv[rsum] shl 16) or (dv[gsum] shl 8) or dv[bsum]
-                    rsum -= routsum; gsum -= goutsum; bsum -= boutsum
-                    stackstart = stackpointer - radius + div
-                    sir = stack[stackstart % div]
-                    routsum -= sir[0]; goutsum -= sir[1]; boutsum -= sir[2]
-                    if (x == 0) {
-                        vmin[y] = Math.min(y + r1, hm) * w
-                    }
-                    p = x + vmin[y]
-                    sir[0] = r[p]; sir[1] = g[p]; sir[2] = b[p]
-                    rinsum += sir[0]; ginsum += sir[1]; binsum += sir[2]
-                    rsum += rinsum; gsum += ginsum; bsum += binsum
-                    stackpointer = (stackpointer + 1) % div
-                    sir = stack[stackpointer]
-                    routsum += sir[0]; goutsum += sir[1]; boutsum += sir[2]
-                    rinsum -= sir[0]; ginsum -= sir[1]; binsum -= sir[2]
-                    yi += w; y++
-                }
-                x++
-            }
-            bitmap.setPixels(pix, 0, w, 0, 0, w, h)
-            return bitmap
-        }
+        fun getVinylRecordBitmap(bitmap: Bitmap, size: Int = 450): Bitmap =
+            getCircularBitmap(bitmap, size.coerceAtMost(280))
 
         fun getBlurredBitmap(context: Context, bitmap: Bitmap, radius: Int, cornerRadius: Int, darkness: Float = 0.50f): Bitmap {
-            val targetW = 600
-            val targetH = 300
-            
-            return try {
-                val output = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(output)
-                
-                val basePaint = Paint().apply { color = android.graphics.Color.parseColor("#141316") }
-                canvas.drawRect(0f, 0f, targetW.toFloat(), targetH.toFloat(), basePaint)
-                
-                val scale = 150f / Math.max(bitmap.width, bitmap.height)
-                val blurred = fastBlur(bitmap, scale, radius.coerceIn(1, 50))
-                
-                val paint = Paint().apply {
-                    isAntiAlias = true
-                    isFilterBitmap = true
-                    val artAlpha = ((1f - (darkness * 0.7f).coerceIn(0f, 0.9f)) * 255).toInt()
-                    alpha = artAlpha
-                }
-                
-                if (blurred != null) {
-                    canvas.drawBitmap(blurred, null, Rect(0, 0, targetW, targetH), paint)
-                    blurred.recycle()
-                } else {
-                    canvas.drawBitmap(bitmap, null, Rect(0, 0, targetW, targetH), paint)
-                }
-
-                if (darkness > 0.3f) {
-                    val scrimPaint = Paint().apply {
-                        color = android.graphics.Color.BLACK
-                        alpha = (((darkness - 0.3f) / 0.7f) * 130).toInt()
-                    }
-                    canvas.drawRect(0f, 0f, targetW.toFloat(), targetH.toFloat(), scrimPaint)
-                }
-
-                output
-            } catch (_: Exception) {
-                bitmap
-            }
+            val cfg = SettingsManager.getInstance(context).buildWidgetRenderConfig(isNightMode(context))
+                .copy(backgroundMode = WidgetBackgroundMode.BLURRED_ARTWORK)
+            val rendered = WidgetRenderEngine.renderBackground(context, "legacy_preview", bitmap, cfg, 360, 180)
+            return (rendered as WidgetRenderedBackground.StaticBitmap).bitmap
         }
     }
 }
