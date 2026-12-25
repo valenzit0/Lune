@@ -560,9 +560,9 @@ class MusicService : MediaLibraryService() {
             }
             val target = songs.randomOrNull() ?: return@launch
             pm.play(
-                song = target,
-                songs = songs,
-                playlistId = if (favoritesOnly) -200L else -100L,
+                target,
+                songs,
+                if (favoritesOnly) -200L else -100L,
                 category = if (favoritesOnly) "FAVORITES" else "ALL",
                 shuffleMode = !favoritesOnly
             )
