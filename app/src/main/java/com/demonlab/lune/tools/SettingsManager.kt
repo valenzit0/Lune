@@ -2,9 +2,11 @@ package com.demonlab.lune.tools
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.font.FontFamily
 import com.demonlab.lune.ui.player.PlayerBlockType
 import com.demonlab.lune.ui.player.PlayerLayoutConfig
@@ -96,7 +98,8 @@ class SettingsManager(context: Context) {
         set(value) = prefs.edit().putString("last_known_version_name", value).apply()
 
     var optionsOrder: String
-        get() = prefs.getString("options_order", "like,shuffle,repeat,crossfade,automix,timer,eq") ?: "like,shuffle,repeat,crossfade,automix,timer,eq"
+        get() = prefs.getString("options_order", "like,shuffle,repeat,crossfade,automix,timer,eq")
+            ?: "like,shuffle,repeat,crossfade,automix,timer,eq"
         set(value) = prefs.edit().putString("options_order", value).apply()
 
     private val _hiddenFolders = mutableStateOf(prefs.getStringSet("hidden_folders", emptySet()) ?: emptySet())
@@ -412,33 +415,333 @@ class SettingsManager(context: Context) {
         get() = prefs.getBoolean("scroll_to_top_enabled", true)
         set(value) = prefs.edit().putBoolean("scroll_to_top_enabled", value).apply()
 
+    // =========================================================================
+    // WIDGET PERSONALIZACIÓN (Legacy compatible + Motor V2)
+    // =========================================================================
+
+    private val _widgetUseSolidBackground = mutableStateOf(prefs.getBoolean("widget_use_solid_background", false))
     var widgetUseSolidBackground: Boolean
-        get() = prefs.getBoolean("widget_use_solid_background", false)
-        set(value) = prefs.edit().putBoolean("widget_use_solid_background", value).apply()
+        get() = _widgetUseSolidBackground.value
+        set(value) {
+            _widgetUseSolidBackground.value = value
+            prefs.edit().putBoolean("widget_use_solid_background", value).apply()
+            val mappedMode = if (value) WidgetBackgroundMode.SOLID else WidgetBackgroundMode.BLURRED_ARTWORK
+            if (widgetBackgroundMode != mappedMode && (value || widgetBackgroundMode == WidgetBackgroundMode.SOLID)) {
+                widgetBackgroundMode = mappedMode
+                prefs.edit().putString(KEY_WIDGET_BG_MODE, mappedMode.key).apply()
+            }
+        }
 
+    private val _widgetLightBackgroundColor = mutableIntStateOf(
+        prefs.getInt("widget_light_background_color", 0xFFFFFFFF.toInt())
+    )
     var widgetLightBackgroundColor: Int
-        get() = prefs.getInt("widget_light_background_color", 0xFFFFFFFF.toInt())
-        set(value) = prefs.edit().putInt("widget_light_background_color", value).apply()
+        get() = _widgetLightBackgroundColor.intValue
+        set(value) {
+            _widgetLightBackgroundColor.intValue = value
+            prefs.edit().putInt("widget_light_background_color", value).apply()
+        }
 
+    private val _widgetDarkBackgroundColor = mutableIntStateOf(
+        prefs.getInt("widget_dark_background_color", 0xFF1E1E24.toInt())
+    )
     var widgetDarkBackgroundColor: Int
-        get() = prefs.getInt("widget_dark_background_color", 0xFF1E1E24.toInt())
-        set(value) = prefs.edit().putInt("widget_dark_background_color", value).apply()
+        get() = _widgetDarkBackgroundColor.intValue
+        set(value) {
+            _widgetDarkBackgroundColor.intValue = value
+            prefs.edit().putInt("widget_dark_background_color", value).apply()
+        }
 
+    private val _widgetBackgroundDarkness = mutableFloatStateOf(
+        prefs.getFloat("widget_background_darkness", 0.50f)
+    )
     var widgetBackgroundDarkness: Float
-        get() = prefs.getFloat("widget_background_darkness", 0.50f)
-        set(value) = prefs.edit().putFloat("widget_background_darkness", value).apply()
+        get() = _widgetBackgroundDarkness.floatValue
+        set(value) {
+            val clamped = value.coerceIn(0f, 1f)
+            _widgetBackgroundDarkness.floatValue = clamped
+            prefs.edit().putFloat("widget_background_darkness", clamped).apply()
+        }
 
+    private val _widgetBackgroundBlur = mutableIntStateOf(
+        prefs.getInt("widget_background_blur", 50)
+    )
     var widgetBackgroundBlur: Int
-        get() = prefs.getInt("widget_background_blur", 50)
-        set(value) = prefs.edit().putInt("widget_background_blur", value).apply()
+        get() = _widgetBackgroundBlur.intValue
+        set(value) {
+            val clamped = value.coerceIn(0, 100)
+            _widgetBackgroundBlur.intValue = clamped
+            prefs.edit().putInt("widget_background_blur", clamped).apply()
+        }
 
+    private val _widgetCircularCover = mutableStateOf(prefs.getBoolean("widget_circular_cover", false))
     var widgetCircularCover: Boolean
-        get() = prefs.getBoolean("widget_circular_cover", false)
-        set(value) = prefs.edit().putBoolean("widget_circular_cover", value).apply()
+        get() = _widgetCircularCover.value
+        set(value) {
+            _widgetCircularCover.value = value
+            prefs.edit().putBoolean("widget_circular_cover", value).apply()
+            val mappedStyle = when {
+                value && _widgetVinylCover.value -> WidgetArtworkStyle.VINYL
+                value -> WidgetArtworkStyle.CIRCLE
+                else -> WidgetArtworkStyle.SQUARE
+            }
+            widgetArtworkStyleV2 = mappedStyle
+            prefs.edit().putString(KEY_WIDGET_ARTWORK_STYLE_V2, mappedStyle.key).apply()
+        }
 
+    private val _widgetVinylCover = mutableStateOf(prefs.getBoolean("widget_vinyl_cover", false))
     var widgetVinylCover: Boolean
-        get() = prefs.getBoolean("widget_vinyl_cover", false)
-        set(value) = prefs.edit().putBoolean("widget_vinyl_cover", value).apply()
+        get() = _widgetVinylCover.value
+        set(value) {
+            _widgetVinylCover.value = value
+            prefs.edit().putBoolean("widget_vinyl_cover", value).apply()
+            if (value) {
+                widgetArtworkStyleV2 = WidgetArtworkStyle.VINYL
+                prefs.edit().putString(KEY_WIDGET_ARTWORK_STYLE_V2, WidgetArtworkStyle.VINYL.key).apply()
+            } else if (widgetArtworkStyleV2 == WidgetArtworkStyle.VINYL) {
+                val fallback = if (_widgetCircularCover.value) WidgetArtworkStyle.CIRCLE else WidgetArtworkStyle.SQUARE
+                widgetArtworkStyleV2 = fallback
+                prefs.edit().putString(KEY_WIDGET_ARTWORK_STYLE_V2, fallback.key).apply()
+            }
+        }
+
+    // --- Estados V2 del motor de widgets ---
+    var widgetBackgroundMode by mutableStateOf(
+        prefs.getString(KEY_WIDGET_BG_MODE, null)?.let { WidgetBackgroundMode.fromKey(it) }
+            ?: if (_widgetUseSolidBackground.value) WidgetBackgroundMode.SOLID else WidgetBackgroundMode.BLURRED_ARTWORK
+    )
+        private set
+
+    var widgetAgslStyle by mutableStateOf(
+        WidgetAgslStyle.fromKey(prefs.getString(KEY_WIDGET_AGSL_STYLE, WidgetAgslStyle.MESH_FLUID.key))
+    )
+        private set
+
+    var widgetAgslPlaybackMode by mutableStateOf(
+        WidgetAgslPlaybackMode.fromKey(
+            prefs.getString(KEY_WIDGET_AGSL_PLAYBACK, WidgetAgslPlaybackMode.STATIC_PER_SONG.key)
+        )
+    )
+        private set
+
+    var widgetArtworkStyleV2 by mutableStateOf(
+        prefs.getString(KEY_WIDGET_ARTWORK_STYLE_V2, null)?.let { WidgetArtworkStyle.fromKey(it) }
+            ?: when {
+                _widgetCircularCover.value && _widgetVinylCover.value -> WidgetArtworkStyle.VINYL
+                _widgetCircularCover.value -> WidgetArtworkStyle.CIRCLE
+                else -> WidgetArtworkStyle.SQUARE
+            }
+    )
+        private set
+
+    var widgetCornerRadiusDp by mutableFloatStateOf(
+        prefs.getFloat(KEY_WIDGET_CORNER_RADIUS_DP, 24f).coerceIn(8f, 32f)
+    )
+        private set
+
+    var widgetShowBorder by mutableStateOf(
+        prefs.getBoolean(KEY_WIDGET_SHOW_BORDER, true)
+    )
+        private set
+
+    var widgetGlassOpacity by mutableFloatStateOf(
+        prefs.getFloat(KEY_WIDGET_GLASS_OPACITY, 0.36f).coerceIn(0.10f, 0.85f)
+    )
+        private set
+
+    var widgetTopChipMode by mutableStateOf(
+        WidgetTopChipMode.fromKey(prefs.getString(KEY_WIDGET_TOP_CHIP_MODE, WidgetTopChipMode.AUDIO_OUTPUT.key))
+    )
+        private set
+
+    var widgetControlsThemeMode by mutableStateOf(
+        WidgetControlsThemeMode.fromKey(
+            prefs.getString(KEY_WIDGET_CONTROLS_THEME_MODE, WidgetControlsThemeMode.SYNC_WITH_PLAYER.key)
+        )
+    )
+        private set
+
+    var widgetCustomPlayButtonStyle by mutableIntStateOf(
+        prefs.getInt(KEY_WIDGET_CUSTOM_PLAY_STYLE, 1).coerceIn(1, 3)
+    )
+        private set
+
+    var widgetCustomIconsFilled by mutableStateOf(
+        prefs.getBoolean(KEY_WIDGET_CUSTOM_ICONS_FILLED, true)
+    )
+        private set
+
+    var widgetQuickSlot1 by mutableStateOf(
+        WidgetQuickSlotAction.fromKey(prefs.getString(KEY_WIDGET_QUICK_SLOT_1, WidgetQuickSlotAction.FAVORITE.key))
+    )
+        private set
+
+    var widgetQuickSlot2 by mutableStateOf(
+        WidgetQuickSlotAction.fromKey(prefs.getString(KEY_WIDGET_QUICK_SLOT_2, WidgetQuickSlotAction.SHUFFLE.key))
+    )
+        private set
+
+    var widgetProgressStyle by mutableStateOf(
+        WidgetProgressStyle.fromKey(prefs.getString(KEY_WIDGET_PROGRESS_STYLE, WidgetProgressStyle.LINE.key))
+    )
+        private set
+
+    var widgetShowUpNext by mutableStateOf(
+        prefs.getBoolean(KEY_WIDGET_SHOW_UP_NEXT, true)
+    )
+        private set
+
+    var widgetShowExpandedQueue by mutableStateOf(
+        prefs.getBoolean(KEY_WIDGET_SHOW_EXPANDED_QUEUE, true)
+    )
+        private set
+
+    var widgetSmartIdleMode by mutableStateOf(
+        prefs.getBoolean(KEY_WIDGET_SMART_IDLE, true)
+    )
+        private set
+
+    var widgetLiveLyricsEnabled by mutableStateOf(
+        prefs.getBoolean(KEY_WIDGET_LIVE_LYRICS, false)
+    )
+        private set
+
+    fun updateWidgetBackgroundMode(mode: WidgetBackgroundMode) {
+        widgetBackgroundMode = mode
+        val isSolid = mode == WidgetBackgroundMode.SOLID
+        _widgetUseSolidBackground.value = isSolid
+        prefs.edit()
+            .putString(KEY_WIDGET_BG_MODE, mode.key)
+            .putBoolean("widget_use_solid_background", isSolid)
+            .apply()
+    }
+
+    fun updateWidgetAgslStyle(style: WidgetAgslStyle) {
+        widgetAgslStyle = style
+        prefs.edit().putString(KEY_WIDGET_AGSL_STYLE, style.key).apply()
+    }
+
+    fun updateWidgetAgslPlaybackMode(mode: WidgetAgslPlaybackMode) {
+        widgetAgslPlaybackMode = mode
+        prefs.edit().putString(KEY_WIDGET_AGSL_PLAYBACK, mode.key).apply()
+    }
+
+    fun updateWidgetArtworkStyleV2(style: WidgetArtworkStyle) {
+        widgetArtworkStyleV2 = style
+        val isCircular = style == WidgetArtworkStyle.CIRCLE || style == WidgetArtworkStyle.VINYL
+        val isVinyl = style == WidgetArtworkStyle.VINYL
+        _widgetCircularCover.value = isCircular
+        _widgetVinylCover.value = isVinyl
+        prefs.edit()
+            .putString(KEY_WIDGET_ARTWORK_STYLE_V2, style.key)
+            .putBoolean("widget_circular_cover", isCircular)
+            .putBoolean("widget_vinyl_cover", isVinyl)
+            .apply()
+    }
+
+    fun updateWidgetCornerRadiusDp(radiusDp: Float) {
+        val clamped = radiusDp.coerceIn(8f, 32f)
+        widgetCornerRadiusDp = clamped
+        prefs.edit().putFloat(KEY_WIDGET_CORNER_RADIUS_DP, clamped).apply()
+    }
+
+    fun updateWidgetShowBorder(show: Boolean) {
+        widgetShowBorder = show
+        prefs.edit().putBoolean(KEY_WIDGET_SHOW_BORDER, show).apply()
+    }
+
+    fun updateWidgetGlassOpacity(opacity: Float) {
+        val clamped = opacity.coerceIn(0.10f, 0.85f)
+        widgetGlassOpacity = clamped
+        prefs.edit().putFloat(KEY_WIDGET_GLASS_OPACITY, clamped).apply()
+    }
+
+    fun updateWidgetTopChipMode(mode: WidgetTopChipMode) {
+        widgetTopChipMode = mode
+        prefs.edit().putString(KEY_WIDGET_TOP_CHIP_MODE, mode.key).apply()
+    }
+
+    fun updateWidgetControlsThemeMode(mode: WidgetControlsThemeMode) {
+        widgetControlsThemeMode = mode
+        prefs.edit().putString(KEY_WIDGET_CONTROLS_THEME_MODE, mode.key).apply()
+    }
+
+    fun updateWidgetCustomPlayButtonStyle(style: Int) {
+        val clamped = style.coerceIn(1, 3)
+        widgetCustomPlayButtonStyle = clamped
+        prefs.edit().putInt(KEY_WIDGET_CUSTOM_PLAY_STYLE, clamped).apply()
+    }
+
+    fun updateWidgetCustomIconsFilled(filled: Boolean) {
+        widgetCustomIconsFilled = filled
+        prefs.edit().putBoolean(KEY_WIDGET_CUSTOM_ICONS_FILLED, filled).apply()
+    }
+
+    fun updateWidgetQuickSlot1(action: WidgetQuickSlotAction) {
+        widgetQuickSlot1 = action
+        prefs.edit().putString(KEY_WIDGET_QUICK_SLOT_1, action.key).apply()
+    }
+
+    fun updateWidgetQuickSlot2(action: WidgetQuickSlotAction) {
+        widgetQuickSlot2 = action
+        prefs.edit().putString(KEY_WIDGET_QUICK_SLOT_2, action.key).apply()
+    }
+
+    fun updateWidgetProgressStyle(style: WidgetProgressStyle) {
+        widgetProgressStyle = style
+        prefs.edit().putString(KEY_WIDGET_PROGRESS_STYLE, style.key).apply()
+    }
+
+    fun updateWidgetShowUpNext(show: Boolean) {
+        widgetShowUpNext = show
+        prefs.edit().putBoolean(KEY_WIDGET_SHOW_UP_NEXT, show).apply()
+    }
+
+    fun updateWidgetShowExpandedQueue(show: Boolean) {
+        widgetShowExpandedQueue = show
+        prefs.edit().putBoolean(KEY_WIDGET_SHOW_EXPANDED_QUEUE, show).apply()
+    }
+
+    fun updateWidgetSmartIdleMode(enabled: Boolean) {
+        widgetSmartIdleMode = enabled
+        prefs.edit().putBoolean(KEY_WIDGET_SMART_IDLE, enabled).apply()
+    }
+
+    fun updateWidgetLiveLyricsEnabled(enabled: Boolean) {
+        widgetLiveLyricsEnabled = enabled
+        prefs.edit().putBoolean(KEY_WIDGET_LIVE_LYRICS, enabled).apply()
+    }
+
+    /**
+     * Snapshot inmutable para WidgetRenderEngine, LuneWidgetProvider y vista previa 1:1 en Compose.
+     */
+    fun buildWidgetRenderConfig(isDarkTheme: Boolean): WidgetRenderConfig {
+        val resolvedSolidColor = if (isDarkTheme) widgetDarkBackgroundColor else widgetLightBackgroundColor
+        return WidgetRenderConfig(
+            backgroundMode = widgetBackgroundMode,
+            agslStyle = widgetAgslStyle,
+            agslPlaybackMode = widgetAgslPlaybackMode,
+            artworkStyle = widgetArtworkStyleV2,
+            cornerRadiusDp = widgetCornerRadiusDp,
+            showBorder = widgetShowBorder,
+            glassOpacity = widgetGlassOpacity,
+            solidBackgroundColor = resolvedSolidColor,
+            isDarkTheme = isDarkTheme,
+            topChipMode = widgetTopChipMode,
+            controlsThemeMode = widgetControlsThemeMode,
+            customPlayButtonStyle = widgetCustomPlayButtonStyle,
+            customIconsFilled = widgetCustomIconsFilled,
+            quickSlot1 = widgetQuickSlot1,
+            quickSlot2 = widgetQuickSlot2,
+            progressStyle = widgetProgressStyle,
+            showUpNextLine = widgetShowUpNext,
+            showExpandedQueue = widgetShowExpandedQueue,
+            smartIdleMode = widgetSmartIdleMode,
+            liveLyricsEnabled = widgetLiveLyricsEnabled
+        )
+    }
+
+    // =========================================================================
 
     var hiddenSectionTabs: Set<String>
         get() = prefs.getStringSet("hidden_section_tabs", emptySet()) ?: emptySet()
@@ -865,7 +1168,8 @@ class SettingsManager(context: Context) {
             prefs.edit().putInt("progress_bar_style", value).apply()
         }
 
-    private val _isPlayerGradientBackgroundEnabled = mutableStateOf(prefs.getBoolean("is_player_gradient_background_enabled", false))
+    private val _isPlayerGradientBackgroundEnabled =
+        mutableStateOf(prefs.getBoolean("is_player_gradient_background_enabled", false))
     var isPlayerGradientBackgroundEnabled: Boolean
         get() = _isPlayerGradientBackgroundEnabled.value
         set(value) {
@@ -994,7 +1298,11 @@ class SettingsManager(context: Context) {
     fun getImportedFonts(): List<File> {
         val dir = getCustomFontsDir()
         return dir.listFiles { file ->
-            file.isFile && (file.extension.equals("ttf", ignoreCase = true) || file.extension.equals("otf", ignoreCase = true) || file.extension.equals("ttc", ignoreCase = true))
+            file.isFile && (
+                file.extension.equals("ttf", ignoreCase = true) ||
+                    file.extension.equals("otf", ignoreCase = true) ||
+                    file.extension.equals("ttc", ignoreCase = true)
+                )
         }?.sortedBy { it.name.lowercase() } ?: emptyList()
     }
 
@@ -1051,6 +1359,26 @@ class SettingsManager(context: Context) {
     companion object {
         private const val KEY_PLAYER_LAYOUT_CONFIG = "player_layout_config_v1"
         private const val KEY_HOME_LAYOUT_CONFIG = "home_layout_config_v1"
+
+        // Claves del motor de widgets V2
+        private const val KEY_WIDGET_BG_MODE = "widget_bg_mode"
+        private const val KEY_WIDGET_AGSL_STYLE = "widget_agsl_style"
+        private const val KEY_WIDGET_AGSL_PLAYBACK = "widget_agsl_playback"
+        private const val KEY_WIDGET_ARTWORK_STYLE_V2 = "widget_artwork_style_v2"
+        private const val KEY_WIDGET_CORNER_RADIUS_DP = "widget_corner_radius_dp"
+        private const val KEY_WIDGET_SHOW_BORDER = "widget_show_border"
+        private const val KEY_WIDGET_GLASS_OPACITY = "widget_glass_opacity"
+        private const val KEY_WIDGET_TOP_CHIP_MODE = "widget_top_chip_mode"
+        private const val KEY_WIDGET_CONTROLS_THEME_MODE = "widget_controls_theme_mode"
+        private const val KEY_WIDGET_CUSTOM_PLAY_STYLE = "widget_custom_play_style"
+        private const val KEY_WIDGET_CUSTOM_ICONS_FILLED = "widget_custom_icons_filled"
+        private const val KEY_WIDGET_QUICK_SLOT_1 = "widget_quick_slot_1"
+        private const val KEY_WIDGET_QUICK_SLOT_2 = "widget_quick_slot_2"
+        private const val KEY_WIDGET_PROGRESS_STYLE = "widget_progress_style"
+        private const val KEY_WIDGET_SHOW_UP_NEXT = "widget_show_up_next"
+        private const val KEY_WIDGET_SHOW_EXPANDED_QUEUE = "widget_show_expanded_queue"
+        private const val KEY_WIDGET_SMART_IDLE = "widget_smart_idle"
+        private const val KEY_WIDGET_LIVE_LYRICS = "widget_live_lyrics"
 
         const val PHYSICAL_COVER_NONE = 0
         const val PHYSICAL_COVER_VINYL = 1
