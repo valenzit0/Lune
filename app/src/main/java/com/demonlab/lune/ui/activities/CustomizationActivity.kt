@@ -50,7 +50,9 @@ import com.demonlab.lune.ui.customization.CustomizationSearchItem
 import com.demonlab.lune.ui.customization.CustomizationTab
 import com.demonlab.lune.ui.customization.FontCustomizationSection
 import com.demonlab.lune.ui.customization.GeneralCustomizationSection
+import com.demonlab.lune.ui.customization.PlayerCustomizationSection
 import com.demonlab.lune.ui.customization.ThemeCustomizationSection
+import com.demonlab.lune.ui.customization.WidgetCustomizationSection
 import com.demonlab.lune.ui.theme.LuneTheme
 import com.demonlab.lune.ui.utils.bounceClick
 import kotlinx.coroutines.launch
@@ -248,7 +250,7 @@ fun UnifiedCustomizationScreen(
                                 )
                             } else {
                                 Text(
-                                    text = stringResource(R.string.customization),
+                                    text = "Personalización visual",
                                     fontWeight = FontWeight.Bold,
                                     style = MaterialTheme.typography.headlineSmall,
                                     color = if (hasActiveBlur) Color.White else MaterialTheme.colorScheme.primary,
@@ -371,7 +373,7 @@ fun UnifiedCustomizationScreen(
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Text(
-                                            text = stringResource(tab.labelRes),
+                                            text = tab.shortLabel ?: stringResource(tab.labelRes),
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                             color = pillContent,
@@ -514,6 +516,17 @@ fun UnifiedCustomizationScreen(
                                     onColorPaletteChanged = onPaletteChanged,
                                     onAmoledChanged = onAmoledChanged
                                 )
+                                CustomizationTab.PLAYER -> PlayerCustomizationSection(
+                                    settingsManager = settingsManager,
+                                    currentSong = currentSong,
+                                    hasBlurBackground = hasBlurBackground,
+                                    isDarkTheme = isDarkTheme,
+                                    onNavigateToTab = { target ->
+                                        scope.launch {
+                                            pagerState.animateScrollToPage(target.ordinal)
+                                        }
+                                    }
+                                )
                                 CustomizationTab.BLUR -> BlurCustomizationSection(
                                     settingsManager = settingsManager,
                                     currentSong = currentSong,
@@ -521,6 +534,12 @@ fun UnifiedCustomizationScreen(
                                     isDarkTheme = isDarkTheme
                                 )
                                 CustomizationTab.FONT -> FontCustomizationSection(
+                                    settingsManager = settingsManager,
+                                    currentSong = currentSong,
+                                    hasBlurBackground = hasBlurBackground,
+                                    isDarkTheme = isDarkTheme
+                                )
+                                CustomizationTab.WIDGETS -> WidgetCustomizationSection(
                                     settingsManager = settingsManager,
                                     currentSong = currentSong,
                                     hasBlurBackground = hasBlurBackground,
@@ -539,8 +558,10 @@ fun UnifiedCustomizationScreen(
 private fun buildCustomizationSearchIndex(context: Context): List<CustomizationSearchItem> {
     val generalLabel = stringResource(R.string.general)
     val themeLabel = stringResource(R.string.theme)
+    val playerLabel = "Reproductor"
     val blurLabel = stringResource(R.string.blur)
     val fontLabel = stringResource(R.string.font_customization)
+    val widgetLabel = "Widgets"
 
     val appIconTitle = stringResource(R.string.app_icon_title)
     val customTitle = stringResource(R.string.custom_title)
@@ -562,9 +583,12 @@ private fun buildCustomizationSearchIndex(context: Context): List<CustomizationS
     val fontSizeTitle = stringResource(R.string.font_size)
     val importFontTitle = stringResource(R.string.font_import_button)
 
-    val playerCustTitle = stringResource(R.string.player_customization)
-    val widgetCustTitle = stringResource(R.string.widget_customization)
+    val progressBarTitle = stringResource(R.string.progress_bar_style_title)
+    val controlsStyleTitle = stringResource(R.string.controls_style_title)
+    val lyricsOnCoverTitle = stringResource(R.string.lyrics_on_cover_title)
     val gestureTitle = stringResource(R.string.gesture)
+    val widgetSolidBgTitle = stringResource(R.string.widget_solid_bg)
+    val widgetCircularTitle = stringResource(R.string.widget_circular_cover)
 
     return remember(context, generalLabel, themeLabel, blurLabel, fontLabel) {
         listOf(
@@ -580,38 +604,32 @@ private fun buildCustomizationSearchIndex(context: Context): List<CustomizationS
             CustomizationSearchItem(crossfadeTitle, generalLabel, "crossfade fundido segundos transicion", Icons.Default.Tune, CustomizationTab.GENERAL),
             CustomizationSearchItem(loopingTitle, generalLabel, "bucle loop repeticion", Icons.Default.AllInclusive, CustomizationTab.GENERAL),
             CustomizationSearchItem(scrollTopTitle, generalLabel, "subir arriba boton scroll", Icons.Default.KeyboardArrowUp, CustomizationTab.GENERAL),
+
             // Tema
             CustomizationSearchItem(themeModeTitle, themeLabel, "tema claro oscuro sistema dark light auto", Icons.Default.DarkMode, CustomizationTab.THEME),
             CustomizationSearchItem(amoledTitle, themeLabel, "amoled oled negro puro pitch black", Icons.Default.DarkMode, CustomizationTab.THEME),
             CustomizationSearchItem(colorsTitle, themeLabel, "colores paleta acento material custom", Icons.Default.Palette, CustomizationTab.THEME),
-            // Blur y Shaders
+
+            // Reproductor
+            CustomizationSearchItem("Diseño modular y slots", playerLabel, "bloques layout editor accesos rapidos plantillas audiofilo minimalista", Icons.Default.DashboardCustomize, CustomizationTab.PLAYER),
+            CustomizationSearchItem("Carátula física interactiva", playerLabel, "vinilo cd jewel case casete retro giroscopio scrub", Icons.Default.Album, CustomizationTab.PLAYER),
+            CustomizationSearchItem("Fondo degradado y AGSL", playerLabel, "shader agsl mesh aurora vidrio grano grain reactivo audio", Icons.Default.Gradient, CustomizationTab.PLAYER),
+            CustomizationSearchItem(progressBarTitle, playerLabel, "barra progreso onda recta wavy linear", Icons.Default.LinearScale, CustomizationTab.PLAYER),
+            CustomizationSearchItem(controlsStyleTitle, playerLabel, "controles botones play iconos relleno color", Icons.Default.PlayArrow, CustomizationTab.PLAYER),
+            CustomizationSearchItem(lyricsOnCoverTitle, playerLabel, "letras lyrics portada cover", Icons.Default.Lyrics, CustomizationTab.PLAYER),
+            CustomizationSearchItem(gestureTitle, playerLabel, "gestos swipe deslizar reproductor", Icons.Default.Gesture, CustomizationTab.PLAYER),
+
+            // Blur
             CustomizationSearchItem(enableBlurTitle, blurLabel, "blur desenfoque vidrio glass", Icons.Default.BlurOn, CustomizationTab.BLUR),
             CustomizationSearchItem("Fondos generativos (AGSL)", blurLabel, "shader agsl mesh gradient aurora grano grain velocidad", Icons.Default.AutoAwesome, CustomizationTab.BLUR),
+
             // Fuentes
             CustomizationSearchItem(fontSizeTitle, fontLabel, "tamaño fuente escala texto letra", Icons.Default.TextFields, CustomizationTab.FONT),
             CustomizationSearchItem(importFontTitle, fontLabel, "importar ttf otf tipografia casete quicksand", Icons.Default.FontDownload, CustomizationTab.FONT),
-            // Pendientes de integrar en Tanda 2
-            CustomizationSearchItem(
-                title = playerCustTitle,
-                subtitle = "Abrir pantalla de reproductor",
-                keywords = "reproductor controles barra progreso caratula",
-                icon = Icons.Default.Tune,
-                externalAction = { context.startActivity(Intent(context, PlayerCustomizationActivity::class.java)) }
-            ),
-            CustomizationSearchItem(
-                title = widgetCustTitle,
-                subtitle = "Abrir pantalla de widgets",
-                keywords = "widget escritorio pantalla inicio vinilo",
-                icon = Icons.Default.Widgets,
-                externalAction = { context.startActivity(Intent(context, WidgetCustomizationActivity::class.java)) }
-            ),
-            CustomizationSearchItem(
-                title = gestureTitle,
-                subtitle = "Abrir pantalla de gestos",
-                keywords = "gestos swipe deslizar",
-                icon = Icons.Default.Gesture,
-                externalAction = { context.startActivity(Intent(context, GestureCustomizationActivity::class.java)) }
-            )
+
+            // Widgets
+            CustomizationSearchItem(widgetSolidBgTitle, widgetLabel, "widget fondo solido blur oscuridad escritorio inicio", Icons.Default.Widgets, CustomizationTab.WIDGETS),
+            CustomizationSearchItem(widgetCircularTitle, widgetLabel, "widget caratula circular vinilo disco", Icons.Default.Circle, CustomizationTab.WIDGETS)
         )
     }
 }
