@@ -14,7 +14,6 @@ import android.os.Environment
 import android.os.PowerManager
 import com.demonlab.lune.data.MusicDatabase
 import androidx.core.app.NotificationCompat
-import coil.ImageLoader
 import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
@@ -35,14 +34,9 @@ import android.media.MediaMetadataRetriever
 import java.io.File
 import java.util.regex.Pattern
 import android.util.Log
-import android.appwidget.AppWidgetManager
-import android.content.ComponentName
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
-import android.widget.RemoteViews
-import android.media.AudioDeviceInfo
 import android.view.KeyEvent
-import android.view.View
 import androidx.annotation.OptIn
 import androidx.media3.common.Player
 import androidx.media3.common.MediaItem
@@ -152,10 +146,6 @@ class MusicService : MediaLibraryService() {
     private var widgetUpdateJob: Job? = null
     private var spatialRampJob: Job? = null
     private var currentSpatialStrength: Short = 0
-    private var lastSongForBlur: Song? = null
-    private var lastBlurredBitmap: Bitmap? = null
-    private var lastSongForRounded: Song? = null
-    private var cachedRoundedArt: Bitmap? = null
     private var currentNotificationArt: Bitmap? = null
     private var currentNotificationArtSongId: Long? = null
     private var becomingNoisyReceiver: BroadcastReceiver? = null
@@ -241,13 +231,21 @@ class MusicService : MediaLibraryService() {
         const val ACTION_NEXT = "com.demonlab.lune.ACTION_NEXT"
         const val ACTION_SHUFFLE = "com.demonlab.lune.ACTION_SHUFFLE"
         const val ACTION_FAVORITE = "com.demonlab.lune.ACTION_FAVORITE"
+        const val ACTION_REPEAT = "com.demonlab.lune.ACTION_REPEAT"
+        const val ACTION_TOGGLE_EQ = "com.demonlab.lune.ACTION_TOGGLE_EQ"
+        const val ACTION_PLAY_QUEUE_SONG = "com.demonlab.lune.ACTION_PLAY_QUEUE_SONG"
+        const val ACTION_IDLE_RESUME = "com.demonlab.lune.ACTION_IDLE_RESUME"
+        const val ACTION_IDLE_SHUFFLE_ALL = "com.demonlab.lune.ACTION_IDLE_SHUFFLE_ALL"
+        const val ACTION_IDLE_PLAY_FAVORITES = "com.demonlab.lune.ACTION_IDLE_PLAY_FAVORITES"
         const val ACTION_DISMISS = "com.demonlab.lune.ACTION_DISMISS"
         const val ACTION_UPDATE_WIDGET = "com.demonlab.lune.ACTION_UPDATE_WIDGET"
+        const val EXTRA_SONG_ID = "extra_song_id"
         const val PAUSE_TIMEOUT_MS = 5 * 60 * 1000L
     }
 
     fun onAudioOutputDeviceChanged() {
         hasAudioFocus = false
+        updateWidget()
     }
 
     inner class MusicBinder : Binder() {
@@ -262,11 +260,11 @@ class MusicService : MediaLibraryService() {
         audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
 
         val channelId = "music_playback_channel"
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            val channel = android.app.NotificationChannel(
-                channelId, "Music Playback", android.app.NotificationManager.IMPORTANCE_LOW
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                channelId, "Music Playback", NotificationManager.IMPORTANCE_LOW
             )
-            getSystemService(android.app.NotificationManager::class.java).createNotificationChannel(channel)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
 
         becomingNoisyReceiver = object : BroadcastReceiver() {
@@ -291,6 +289,7 @@ class MusicService : MediaLibraryService() {
                     showNotification(song, isPlaying())
                 }
                 updatePlaybackState()
+                updateWidget()
             }
         }
     }
@@ -458,13 +457,43 @@ class MusicService : MediaLibraryService() {
                 pm.toggleShuffle()
                 currentSong()?.let { showNotification(it, isPlaying()) }
                 updatePlaybackState()
+                updateWidget()
             }
             ACTION_FAVORITE -> {
                 pm.toggleFavorite(onFavoriteToggled = { updatedSong ->
                     val provider = MusicProvider(this)
                     provider.updateSongInCache(updatedSong)
                     showNotification(updatedSong, isPlaying())
+                    updateWidget()
                 })
+            }
+            ACTION_REPEAT -> {
+                val nextMode = (settingsManager.repeatMode + 1) % 3
+                settingsManager.repeatMode = nextMode
+                setLooping(nextMode == 1 && settingsManager.seamlessLooping)
+                updatePlaybackState()
+                updateWidget()
+            }
+            ACTION_TOGGLE_EQ -> {
+                val newEqState = !settingsManager.isEqEnabled
+                settingsManager.isEqEnabled = newEqState
+                setEqEnabled(newEqState)
+                updateWidget()
+            }
+            ACTION_PLAY_QUEUE_SONG -> {
+                val targetId = intent.getLongExtra(EXTRA_SONG_ID, -1L)
+                if (targetId != -1L) {
+                    handlePlayQueueSong(targetId)
+                }
+            }
+            ACTION_IDLE_RESUME -> {
+                resume()
+            }
+            ACTION_IDLE_SHUFFLE_ALL -> {
+                handleIdleQuickPlay(favoritesOnly = false)
+            }
+            ACTION_IDLE_PLAY_FAVORITES -> {
+                handleIdleQuickPlay(favoritesOnly = true)
             }
             ACTION_DISMISS -> {
                 isNotificationDismissed = true
@@ -473,9 +502,9 @@ class MusicService : MediaLibraryService() {
                     mediaPlayer?.pause()
                     secondaryPlayer?.pause()
                 } catch (_: Exception) {}
-                val pm = PlaybackManager.getInstance(applicationContext)
-                pm.updatePlayingState(false)
-                pm.savePlaybackState(wasPlaying = false)
+                val playbackMgr = PlaybackManager.getInstance(applicationContext)
+                playbackMgr.updatePlayingState(false)
+                playbackMgr.savePlaybackState(wasPlaying = false)
                 stopWidgetUpdateTimer()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 try {
@@ -483,19 +512,18 @@ class MusicService : MediaLibraryService() {
                     notificationManager?.cancel(1)
                 } catch (_: Exception) {}
                 updatePlaybackState()
+                updateWidget()
                 com.demonlab.lune.stats.ListeningTracker.onTrackEndedOrStopped()
                 stopSelf()
             }
             ACTION_UPDATE_WIDGET -> {
-                val pm = PlaybackManager.getInstance(this)
                 if (pm.currentSong == null && !pm.stateRestored) {
                     pm.restorePlaybackState()
                 }
-                lastSongForRounded = null
-                lastSongForBlur = null
-                cachedRoundedArt = null
-                lastBlurredBitmap = null
-                updateWidget()
+                updateWidget(invalidateCaches = true)
+                if (isPlaying()) {
+                    startWidgetUpdateTimer()
+                }
             }
             else -> {
                 val currentOrPending = currentSong() ?: pm.currentSong ?: pm.pendingPlaySong
@@ -506,6 +534,39 @@ class MusicService : MediaLibraryService() {
             }
         }
         return START_STICKY
+    }
+
+    private fun handlePlayQueueSong(songId: Long) {
+        serviceScope.launch {
+            val pm = PlaybackManager.getInstance(applicationContext)
+            val provider = MusicProvider(applicationContext)
+            val hidden = settingsManager.hiddenFolders
+            val songs = withContext(Dispatchers.IO) {
+                provider.getCachedSongs().filter { !hidden.contains(it.folderName) }
+            }
+            val target = songs.find { it.id == songId } ?: return@launch
+            pm.play(target, songs, -100L, category = "ALL", shuffleMode = pm.isShuffle)
+        }
+    }
+
+    private fun handleIdleQuickPlay(favoritesOnly: Boolean) {
+        serviceScope.launch {
+            val pm = PlaybackManager.getInstance(applicationContext)
+            val provider = MusicProvider(applicationContext)
+            val hidden = settingsManager.hiddenFolders
+            val songs = withContext(Dispatchers.IO) {
+                val all = provider.getCachedSongs().filter { !hidden.contains(it.folderName) }
+                if (favoritesOnly) all.filter { it.isFavorite } else all
+            }
+            val target = songs.randomOrNull() ?: return@launch
+            pm.play(
+                song = target,
+                songs = songs,
+                playlistId = if (favoritesOnly) -200L else -100L,
+                category = if (favoritesOnly) "FAVORITES" else "ALL",
+                shuffleMode = !favoritesOnly
+            )
+        }
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -529,6 +590,7 @@ class MusicService : MediaLibraryService() {
                 notificationManager?.cancel(1)
             } catch (_: Exception) {}
             updatePlaybackState()
+            updateWidget()
             com.demonlab.lune.stats.ListeningTracker.onTrackEndedOrStopped()
             stopSelf()
             return
@@ -761,6 +823,7 @@ class MusicService : MediaLibraryService() {
                     pm.toggleShuffle()
                     currentSong()?.let { showNotification(it, isPlaying()) }
                     updatePlaybackState()
+                    updateWidget()
                 }
                 ACTION_FAVORITE -> {
                     pm.toggleFavorite(onFavoriteToggled = { updatedSong ->
@@ -768,6 +831,7 @@ class MusicService : MediaLibraryService() {
                         provider.updateSongInCache(updatedSong)
                         showNotification(updatedSong, isPlaying())
                         updatePlaybackState()
+                        updateWidget()
                     })
                 }
             }
@@ -1004,6 +1068,7 @@ class MusicService : MediaLibraryService() {
 
     fun playSong(song: Song) {
         activeSong = song
+        LuneWidgetProvider.clearActiveLyrics()
         wvDecodeJob?.cancel()
         wvDecodeJob = null
         crossfadeJob?.cancel()
@@ -1089,10 +1154,11 @@ class MusicService : MediaLibraryService() {
                                     params.pitch = pitch
                                     playbackParams = params
                                 }
-                            } catch (e: Throwable) {}
+                            } catch (_: Throwable) {}
                         }
                         updatePlaybackState()
                         pm.startVisualizer()
+                        startWidgetUpdateTimer()
 
                         serviceScope.launch {
                             val art = fetchAlbumArt(song)
@@ -1230,6 +1296,7 @@ class MusicService : MediaLibraryService() {
         acquireWakeLock()
 
         playbackManager.clearLyrics()
+        LuneWidgetProvider.clearActiveLyrics()
         serviceScope.launch {
             extractLyrics(nextSong)
         }
@@ -1284,7 +1351,7 @@ class MusicService : MediaLibraryService() {
                                 it.playbackParams = params
                             }
                         }
-                    } catch (e: Throwable) {}
+                    } catch (_: Throwable) {}
                 }
 
                 secondaryPlayer?.start()
@@ -1372,12 +1439,14 @@ class MusicService : MediaLibraryService() {
 
                 isCrossfading = false
                 playbackManager.isTransitioning = false
+                activeSong = nextSong
                 PlaybackManager.getInstance(applicationContext).updateCurrentSongState(nextSong)
 
                 val art = fetchAlbumArt(nextSong)
                 updateMetadata(nextSong, art)
                 updatePlaybackState()
                 showNotification(nextSong, true, art)
+                updateWidget()
             } catch (e: Throwable) {
                 if (e is CancellationException) throw e
                 Log.e("MusicService", "Crossfade failed: ${nextSong.title}", e)
@@ -1401,7 +1470,7 @@ class MusicService : MediaLibraryService() {
         }
     }
 
-    private suspend fun fetchAlbumArt(song: Song): android.graphics.Bitmap? {
+    private suspend fun fetchAlbumArt(song: Song): Bitmap? {
         val loader = this.imageLoader
         val artUri = if (song.coverUrl != null) {
             Uri.parse(song.coverUrl)
@@ -1420,10 +1489,10 @@ class MusicService : MediaLibraryService() {
 
         val result = loader.execute(request)
         var bitmap = (result as? SuccessResult)?.drawable?.let {
-            val bmp = android.graphics.Bitmap.createBitmap(
+            val bmp = Bitmap.createBitmap(
                 it.intrinsicWidth.coerceAtLeast(1),
                 it.intrinsicHeight.coerceAtLeast(1),
-                android.graphics.Bitmap.Config.ARGB_8888
+                Bitmap.Config.ARGB_8888
             )
             val canvas = android.graphics.Canvas(bmp)
             it.setBounds(0, 0, canvas.width, canvas.height)
@@ -1434,7 +1503,7 @@ class MusicService : MediaLibraryService() {
         if (bitmap == null) {
             try {
                 val retriever = MediaMetadataRetriever()
-                if (song.uri.scheme == "file" && song.path.isNotBlank() && java.io.File(song.path).exists()) {
+                if (song.uri.scheme == "file" && song.path.isNotBlank() && File(song.path).exists()) {
                     retriever.setDataSource(song.path)
                 } else {
                     retriever.setDataSource(this, song.uri)
@@ -1461,7 +1530,7 @@ class MusicService : MediaLibraryService() {
         if (bitmap == null && com.demonlab.lune.audio.WavPackDecoder.isWavPackPathOrUri(song.path, song.uri, song.format)) {
             try {
                 val pic = if (song.path.isNotBlank()) {
-                    com.demonlab.lune.audio.WavPackDecoder.extractCoverArt(java.io.File(song.path))
+                    com.demonlab.lune.audio.WavPackDecoder.extractCoverArt(File(song.path))
                 } else {
                     com.demonlab.lune.audio.WavPackDecoder.extractCoverArt(this, song.uri)
                 }
@@ -1633,7 +1702,13 @@ class MusicService : MediaLibraryService() {
         if (!isPlayerPrepared) return
         mediaPlayer?.seekTo(pos)
         updatePlaybackState()
-        updateWidget()
+        LuneWidgetProvider.requestProgressTickUpdate(
+            context = applicationContext,
+            song = currentSong(),
+            isPlaying = isPlaying(),
+            positionMs = pos.toLong(),
+            durationMs = duration().toLong()
+        )
     }
 
     fun resetPlayerProgress() {
@@ -1678,6 +1753,7 @@ class MusicService : MediaLibraryService() {
 
     fun restorePlayback(song: Song, positionMs: Long, andPlay: Boolean) {
         activeSong = song
+        LuneWidgetProvider.clearActiveLyrics()
         wvDecodeJob?.cancel()
         wvDecodeJob = null
         crossfadeJob?.cancel()
@@ -1752,7 +1828,7 @@ class MusicService : MediaLibraryService() {
                                     params.pitch = pitch
                                     playbackParams = params
                                 }
-                            } catch (e: Throwable) {}
+                            } catch (_: Throwable) {}
                         }
                         updatePlaybackState()
                         serviceScope.launch {
@@ -1810,20 +1886,32 @@ class MusicService : MediaLibraryService() {
         }
     }
 
+    private fun publishLyrics(song: Song, lyrics: String?) {
+        PlaybackManager.getInstance(applicationContext).updateLyrics(lyrics)
+        LuneWidgetProvider.setActiveSongLyrics(song.id, lyrics)
+        if (settingsManager.widgetLiveLyricsEnabled && !lyrics.isNullOrBlank()) {
+            LuneWidgetProvider.requestProgressTickUpdate(
+                context = applicationContext,
+                song = song,
+                isPlaying = isPlaying(),
+                positionMs = currentPosition().toLong(),
+                durationMs = duration().toLong()
+            )
+        }
+    }
+
     private fun extractLyrics(song: Song) {
         Log.d("MusicService", "Extracting lyrics for: ${song.title}")
         serviceScope.launch(Dispatchers.IO) {
-            val playbackManager = PlaybackManager.getInstance(applicationContext)
-
             withContext(Dispatchers.Main) {
-                playbackManager.updateLyrics(null)
+                publishLyrics(song, null)
             }
 
             val customLyrics = LyricsStorageManager.getInstance(applicationContext).getCustomLyrics(song)
             if (!customLyrics.isNullOrBlank()) {
                 Log.d("MusicService", "Found custom user lyrics for: ${song.title}")
                 withContext(Dispatchers.Main) {
-                    playbackManager.updateLyrics(customLyrics)
+                    publishLyrics(song, customLyrics)
                 }
                 return@launch
             }
@@ -1865,7 +1953,7 @@ class MusicService : MediaLibraryService() {
                     val lrcContent = CharsetUtils.readText(lrcFile)
                     if (lrcContent.isNotBlank()) {
                         withContext(Dispatchers.Main) {
-                            playbackManager.updateLyrics(lrcContent)
+                            publishLyrics(song, lrcContent)
                         }
                         return@launch
                     }
@@ -1884,7 +1972,7 @@ class MusicService : MediaLibraryService() {
                     if (!wvLyrics.isNullOrBlank()) {
                         val sanitized = CharsetUtils.sanitizeText(wvLyrics)
                         withContext(Dispatchers.Main) {
-                            playbackManager.updateLyrics(sanitized)
+                            publishLyrics(song, sanitized)
                         }
                         return@launch
                     }
@@ -1908,7 +1996,7 @@ class MusicService : MediaLibraryService() {
                         Log.i("MusicService", "Jaudiotagger extraction success. Length: ${embedded.length}")
                         val sanitized = CharsetUtils.sanitizeText(embedded)
                         withContext(Dispatchers.Main) {
-                            playbackManager.updateLyrics(sanitized)
+                            publishLyrics(song, sanitized)
                         }
                         return@launch
                     }
@@ -1924,20 +2012,12 @@ class MusicService : MediaLibraryService() {
                     retriever.extractMetadata(13)
                 } else null
 
-                Log.i("MusicService", "Extracted lyrics length from retriever: ${embeddedLyrics?.length ?: 0}")
-
                 if (embeddedLyrics.isNullOrBlank()) {
-                    Log.i("MusicService", "No lyrics in retriever, trying manual scan on ${song.path}")
                     embeddedLyrics = tryExtractManual(song.path)
                 }
 
-                Log.i("MusicService", "Final extracted lyrics length: ${embeddedLyrics?.length ?: 0}")
-                if (embeddedLyrics != null) {
-                    Log.i("MusicService", "Final lyrics snippet: ${embeddedLyrics.take(50)}...")
-                }
-
                 withContext(Dispatchers.Main) {
-                    playbackManager.updateLyrics(embeddedLyrics)
+                    publishLyrics(song, embeddedLyrics)
                 }
             } catch (e: Throwable) {
                 e.printStackTrace()
@@ -1963,16 +2043,15 @@ class MusicService : MediaLibraryService() {
                 if (index != -1) {
                     if (index >= 4) {
                         val len = (buffer[index - 4].toInt() and 0xFF) or
-                                 ((buffer[index - 3].toInt() and 0xFF) shl 8) or
-                                 ((buffer[index - 2].toInt() and 0xFF) shl 16) or
-                                 ((buffer[index - 1].toInt() and 0xFF) shl 24)
+                            ((buffer[index - 3].toInt() and 0xFF) shl 8) or
+                            ((buffer[index - 2].toInt() and 0xFF) shl 16) or
+                            ((buffer[index - 1].toInt() and 0xFF) shl 24)
 
                         if (len in tagBytes.size..131072) {
                             val totalLength = len - tagBytes.size
                             if (index + tagBytes.size + totalLength <= buffer.size) {
                                 val rawBytes = buffer.copyOfRange(index + tagBytes.size, index + tagBytes.size + totalLength)
                                 val result = CharsetUtils.decodeBytes(rawBytes).trim()
-                                Log.i("MusicService", "SUCCESS: Extracted via Vorbis length: ${result.length} chars")
                                 return result
                             }
                         }
@@ -2056,7 +2135,7 @@ class MusicService : MediaLibraryService() {
         }
     }
 
-    private fun updateMetadata(song: Song, art: android.graphics.Bitmap? = null) {
+    private fun updateMetadata(song: Song, art: Bitmap? = null) {
         ensureMediaSession()
         art?.let {
             lunePlayerAdapter?.currentArtworkData = bitmapToSafeByteArray(it)
@@ -2118,7 +2197,7 @@ class MusicService : MediaLibraryService() {
         return activeSong ?: PlaybackManager.getInstance(this).currentSong
     }
 
-    private fun showNotification(song: Song, isPlaying: Boolean, art: android.graphics.Bitmap? = null, keepForeground: Boolean = false) {
+    private fun showNotification(song: Song, isPlaying: Boolean, art: Bitmap? = null, keepForeground: Boolean = false) {
         if (!isPlaying && !keepForeground && isNotificationDismissed) {
             return
         }
@@ -2255,6 +2334,7 @@ class MusicService : MediaLibraryService() {
 
     override fun onDestroy() {
         activeSong = null
+        widgetUpdateJob?.cancel()
         becomingNoisyReceiver?.let { unregisterReceiver(it) }
         effectTransitionJob?.cancel()
         spatialRampJob?.cancel()
@@ -2500,11 +2580,25 @@ class MusicService : MediaLibraryService() {
 
     private fun startWidgetUpdateTimer() {
         widgetUpdateJob?.cancel()
-        val powerManager = getSystemService(POWER_SERVICE) as android.os.PowerManager
+        val needsTicks = settingsManager.widgetProgressStyle != WidgetProgressStyle.NONE ||
+            settingsManager.widgetLiveLyricsEnabled
+        if (!needsTicks) return
+
+        val powerManager = getSystemService(POWER_SERVICE) as PowerManager
         widgetUpdateJob = serviceScope.launch {
             while (isActive) {
+                val stillNeedsTicks = settingsManager.widgetProgressStyle != WidgetProgressStyle.NONE ||
+                    settingsManager.widgetLiveLyricsEnabled
+                if (!stillNeedsTicks) break
+
                 if (isPlaying() && powerManager.isInteractive) {
-                    updateWidget()
+                    LuneWidgetProvider.requestProgressTickUpdate(
+                        context = applicationContext,
+                        song = currentSong(),
+                        isPlaying = true,
+                        positionMs = currentPosition().toLong(),
+                        durationMs = duration().toLong()
+                    )
                 }
                 delay(1000)
             }
@@ -2513,150 +2607,21 @@ class MusicService : MediaLibraryService() {
 
     private fun stopWidgetUpdateTimer() {
         widgetUpdateJob?.cancel()
+        widgetUpdateJob = null
     }
 
-    private fun updateWidget() {
+    private fun updateWidget(invalidateCaches: Boolean = false) {
         val pm = PlaybackManager.getInstance(applicationContext)
         if (pm.currentSong == null && !pm.stateRestored) {
             pm.restorePlaybackState()
         }
-        val song = currentSong()
-        val isPlaying = isPlaying()
-
-        serviceScope.launch {
-            val appWidgetManager = AppWidgetManager.getInstance(applicationContext)
-            val componentName = ComponentName(applicationContext, LuneWidgetProvider::class.java)
-            val appWidgetIds = appWidgetManager.getAppWidgetIds(componentName)
-
-            if (appWidgetIds.isEmpty()) return@launch
-
-            if (song != null && (lastSongForRounded != song || cachedRoundedArt == null)) {
-                val art = fetchAlbumArt(song)
-                if (art != null) {
-                    lastSongForRounded = song
-                    lastSongForBlur = song
-                    withContext(Dispatchers.IO) {
-                        cachedRoundedArt = when {
-                            settingsManager.widgetCircularCover && settingsManager.widgetVinylCover ->
-                                LuneWidgetProvider.getVinylRecordBitmap(art)
-                            settingsManager.widgetCircularCover ->
-                                LuneWidgetProvider.getCircularBitmap(art)
-                            else ->
-                                LuneWidgetProvider.getSquareScaledBitmap(art)
-                        }
-                        val blurRadius = (settingsManager.widgetBackgroundBlur * 0.5f).toInt().coerceIn(3, 50)
-                        lastBlurredBitmap = LuneWidgetProvider.getBlurredBitmap(
-                            applicationContext,
-                            art,
-                            blurRadius,
-                            28,
-                            settingsManager.widgetBackgroundDarkness
-                        )
-                    }
-                } else {
-                    lastSongForRounded = null
-                    lastSongForBlur = null
-                    cachedRoundedArt = null
-                    lastBlurredBitmap = null
-                }
-            } else if (song == null) {
-                lastSongForRounded = null
-                lastSongForBlur = null
-                cachedRoundedArt = null
-                lastBlurredBitmap = null
-            }
-
-            for (appWidgetId in appWidgetIds) {
-                val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
-                val layoutResId = LuneWidgetProvider.getWidgetLayoutResId(applicationContext, options)
-                val views = RemoteViews(packageName, layoutResId)
-                LuneWidgetProvider.applyWidgetStyling(applicationContext, views, settingsManager)
-                LuneWidgetProvider.applyWidgetResponsiveLayout(applicationContext, views, options)
-
-                if (song != null) {
-                    views.setTextViewText(R.id.widget_title, song.title)
-                    views.setTextViewText(R.id.widget_artist, song.artist)
-
-                    views.setImageViewResource(R.id.widget_play_pause,
-                        if (isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play)
-
-                    views.setImageViewResource(R.id.widget_output_icon, getOutputIconRes())
-                    views.setTextViewText(R.id.widget_output_text, getOutputName())
-
-                    if (cachedRoundedArt != null) {
-                        views.setImageViewBitmap(R.id.widget_cover, cachedRoundedArt)
-                    } else {
-                        views.setImageViewResource(R.id.widget_cover, R.drawable.ic_lune_placeholder)
-                    }
-
-                    if (settingsManager.widgetUseSolidBackground) {
-                        val isNight = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
-                        val solidColor = if (isNight) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
-                        views.setImageViewBitmap(R.id.widget_blur_bg, LuneWidgetProvider.getSolidColorBitmap(solidColor))
-                        views.setViewVisibility(R.id.widget_blur_bg, View.VISIBLE)
-                    } else if (lastBlurredBitmap != null) {
-                        views.setImageViewBitmap(R.id.widget_blur_bg, lastBlurredBitmap)
-                        views.setViewVisibility(R.id.widget_blur_bg, View.VISIBLE)
-                    } else {
-                        views.setViewVisibility(R.id.widget_blur_bg, View.GONE)
-                    }
-                } else {
-                    views.setTextViewText(R.id.widget_title, getString(R.string.no_song_playing))
-                    views.setTextViewText(R.id.widget_artist, "")
-
-                    views.setImageViewResource(R.id.widget_cover, R.drawable.ic_lune_placeholder)
-                    if (settingsManager.widgetUseSolidBackground) {
-                        val isNight = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
-                        val solidColor = if (isNight) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
-                        views.setImageViewBitmap(R.id.widget_blur_bg, LuneWidgetProvider.getSolidColorBitmap(solidColor))
-                        views.setViewVisibility(R.id.widget_blur_bg, View.VISIBLE)
-                    } else {
-                        views.setViewVisibility(R.id.widget_blur_bg, View.GONE)
-                    }
-                }
-
-                views.setOnClickPendingIntent(R.id.widget_play_pause, getWidgetServicePendingIntent(if (isPlaying) ACTION_PAUSE else ACTION_PLAY))
-                views.setOnClickPendingIntent(R.id.widget_prev, getWidgetServicePendingIntent(ACTION_PREVIOUS))
-                views.setOnClickPendingIntent(R.id.widget_next, getWidgetServicePendingIntent(ACTION_NEXT))
-
-                val intent = Intent(applicationContext, Lune::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK
-                }
-                val pendingIntent = PendingIntent.getActivity(applicationContext, 0, intent, PendingIntent.FLAG_IMMUTABLE)
-                views.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
-
-                appWidgetManager.updateAppWidget(appWidgetId, views)
-            }
-        }
-    }
-
-    private fun getWidgetServicePendingIntent(action: String): PendingIntent {
-        return LuneWidgetProvider.getServicePendingIntent(this, action)
-    }
-
-    private fun getOutputIconRes(): Int {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            val devices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-            for (device in devices) {
-                when (device.type) {
-                    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> return R.drawable.ic_bluetooth
-                    AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET -> return R.drawable.ic_headphones
-                }
-            }
-        }
-        return R.drawable.ic_speaker
-    }
-
-    private fun getOutputName(): String {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            val devices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-            for (device in devices) {
-                when (device.type) {
-                    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> return getString(R.string.output_bluetooth)
-                    AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET -> return getString(R.string.output_headphones)
-                }
-            }
-        }
-        return getString(R.string.output_speaker)
+        LuneWidgetProvider.requestFullUpdate(
+            context = applicationContext,
+            song = currentSong(),
+            isPlaying = isPlaying(),
+            positionMs = currentPosition().toLong(),
+            durationMs = duration().toLong(),
+            invalidateCaches = invalidateCaches
+        )
     }
 }
