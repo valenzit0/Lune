@@ -1,80 +1,74 @@
 package com.demonlab.lune.ui.activities
 
+import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import android.content.Intent
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import com.demonlab.lune.ui.components.BouncySwitch
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.demonlab.lune.R
-import androidx.compose.material.icons.filled.PhoneAndroid
-import androidx.compose.material.icons.filled.AutoAwesome
-import com.demonlab.lune.tools.SettingsManager
-import com.demonlab.lune.ui.theme.LuneTheme
-import android.widget.Toast
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.material.icons.filled.Gesture
-import androidx.compose.material.icons.filled.Waves
-import androidx.compose.material.icons.filled.Widgets
-
 import com.demonlab.lune.tools.PlaybackManager
-import com.demonlab.lune.tools.AppIconManager
-import com.demonlab.lune.tools.Song
+import com.demonlab.lune.tools.SettingsManager
 import com.demonlab.lune.ui.components.AppBlurBackdrop
-import com.demonlab.lune.ui.components.rememberBlurSheetColors
+import com.demonlab.lune.ui.customization.BlurCustomizationSection
+import com.demonlab.lune.ui.customization.CustomizationSearchItem
+import com.demonlab.lune.ui.customization.CustomizationTab
+import com.demonlab.lune.ui.customization.FontCustomizationSection
+import com.demonlab.lune.ui.customization.GeneralCustomizationSection
+import com.demonlab.lune.ui.customization.ThemeCustomizationSection
+import com.demonlab.lune.ui.theme.LuneTheme
 import com.demonlab.lune.ui.utils.bounceClick
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.sp
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.tween
+import kotlinx.coroutines.launch
 
 class CustomizationActivity : ComponentActivity() {
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val settingsManager = SettingsManager.getInstance(this)
+        val initialTab = CustomizationTab.fromId(intent.getStringExtra(EXTRA_INITIAL_TAB))
         enableEdgeToEdge()
         setContent {
-            val themeMode = settingsManager.themeMode
+            var themeMode by remember { mutableIntStateOf(settingsManager.themeMode) }
+            var useCustomColors by remember { mutableStateOf(settingsManager.useCustomColors) }
+            var customColorPalette by remember { mutableIntStateOf(settingsManager.customColorPalette) }
+            var useAmoledPitchBlack by remember { mutableStateOf(settingsManager.useAmoledPitchBlack) }
+            var isHapticVibrationEnabled by remember { mutableStateOf(settingsManager.isHapticVibrationEnabled) }
+            var isCinematicEnabled by remember { mutableStateOf(settingsManager.isCinematicPlayerEnabled) }
+
             val systemInDarkTheme = isSystemInDarkTheme()
             val targetDarkTheme = when (themeMode) {
                 1 -> false
@@ -82,27 +76,27 @@ class CustomizationActivity : ComponentActivity() {
                 else -> systemInDarkTheme
             }
 
-            var useCustomColors by remember { mutableStateOf(settingsManager.useCustomColors) }
-            var customColorPalette by remember { mutableIntStateOf(settingsManager.customColorPalette) }
-            var useAmoledPitchBlack by remember { mutableStateOf(settingsManager.useAmoledPitchBlack) }
-            var isHapticVibrationEnabled by remember { mutableStateOf(settingsManager.isHapticVibrationEnabled) }
-            var isSongInfoEnabled by remember { mutableStateOf(settingsManager.isSongInfoEnabled) }
-            var isCinematicEnabled by remember { mutableStateOf(settingsManager.isCinematicPlayerEnabled) }
             LuneTheme(
                 darkTheme = targetDarkTheme,
+                dynamicColor = true,
                 useCustomColors = useCustomColors,
                 customColorPalette = customColorPalette,
                 useAmoledPitchBlack = useAmoledPitchBlack
             ) {
-                CustomizationScreen(
+                UnifiedCustomizationScreen(
+                    initialTab = initialTab,
                     onBack = { finish() },
                     settingsManager = settingsManager,
+                    themeMode = themeMode,
                     useCustomColors = useCustomColors,
                     customColorPalette = customColorPalette,
                     useAmoledPitchBlack = useAmoledPitchBlack,
                     isHapticVibrationEnabled = isHapticVibrationEnabled,
-                    isSongInfoEnabled = isSongInfoEnabled,
                     isCinematicEnabled = isCinematicEnabled,
+                    onThemeModeChanged = {
+                        themeMode = it
+                        settingsManager.themeMode = it
+                    },
                     onCustomColorsChanged = {
                         useCustomColors = it
                         settingsManager.useCustomColors = it
@@ -119,10 +113,6 @@ class CustomizationActivity : ComponentActivity() {
                         isHapticVibrationEnabled = it
                         settingsManager.isHapticVibrationEnabled = it
                     },
-                    onSongInfoChanged = {
-                        isSongInfoEnabled = it
-                        settingsManager.isSongInfoEnabled = it
-                    },
                     onCinematicChanged = {
                         isCinematicEnabled = it
                         settingsManager.isCinematicPlayerEnabled = it
@@ -131,126 +121,80 @@ class CustomizationActivity : ComponentActivity() {
             }
         }
     }
+
+    companion object {
+        const val EXTRA_INITIAL_TAB = "extra_initial_tab"
+
+        fun createIntent(context: Context, tab: CustomizationTab = CustomizationTab.GENERAL): Intent {
+            return Intent(context, CustomizationActivity::class.java).apply {
+                putExtra(EXTRA_INITIAL_TAB, tab.id)
+            }
+        }
+    }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Suppress("DEPRECATION")
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun CustomizationScreen(
+fun UnifiedCustomizationScreen(
+    initialTab: CustomizationTab,
     onBack: () -> Unit,
     settingsManager: SettingsManager,
+    themeMode: Int,
     useCustomColors: Boolean,
     customColorPalette: Int,
     useAmoledPitchBlack: Boolean,
     isHapticVibrationEnabled: Boolean,
-    isSongInfoEnabled: Boolean,
     isCinematicEnabled: Boolean,
+    onThemeModeChanged: (Int) -> Unit,
     onCustomColorsChanged: (Boolean) -> Unit,
     onPaletteChanged: (Int) -> Unit,
     onAmoledChanged: (Boolean) -> Unit,
     onHapticChanged: (Boolean) -> Unit,
-    onSongInfoChanged: (Boolean) -> Unit,
     onCinematicChanged: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val playbackManager = remember { PlaybackManager.getInstance(context) }
     val currentSong = playbackManager.currentSong
-    val isDarkTheme = when (settingsManager.themeMode) {
+
+    val isDarkTheme = when (themeMode) {
         1 -> false
         2 -> true
         else -> isSystemInDarkTheme()
     }
-    val hasBlurBackground = settingsManager.isBlurEnabled && ((isDarkTheme && settingsManager.isBlurDarkMode) || (!isDarkTheme && settingsManager.isBlurLightMode))
+    val hasBlurBackground = settingsManager.isBlurEnabled &&
+        ((isDarkTheme && settingsManager.isBlurDarkMode) || (!isDarkTheme && settingsManager.isBlurLightMode))
+    val hasActiveBlur = hasBlurBackground && currentSong != null
 
-    var showAppIconDialog by remember { mutableStateOf(false) }
-    var appIconKey by remember { mutableStateOf(AppIconManager.getCurrentIcon(context)) }
-    var showCustomTitleDialog by remember { mutableStateOf(false) }
-    var customTitle by remember { mutableStateOf(settingsManager.customTitle) }
-    var showBitrateSheet by remember { mutableStateOf(false) }
-    var isSectionCustomizationEnabled by remember { mutableStateOf(settingsManager.isSectionCustomizationEnabled) }
-    var hiddenSectionTabs by remember { mutableStateOf(settingsManager.hiddenSectionTabs) }
-    var isCrossfadeCustomDuration by remember { mutableStateOf(settingsManager.isCrossfadeCustomDuration) }
-    var crossfadeDurationSeconds by remember { mutableStateOf(settingsManager.crossfadeDurationSeconds) }
-    var seamlessLooping by remember { mutableStateOf(settingsManager.seamlessLooping) }
-    var isScrollToTopEnabled by remember { mutableStateOf(settingsManager.isScrollToTopEnabled) }
-    var useQuickPlayer by remember { mutableStateOf(settingsManager.useQuickPlayer) }
+    val tabs = remember { CustomizationTab.entries }
+    val pagerState = rememberPagerState(
+        initialPage = initialTab.ordinal,
+        pageCount = { tabs.size }
+    )
+    val tabRowState = rememberLazyListState()
 
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    var isSearchActive by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
 
-    if (showCustomTitleDialog) {
-        var tempTitle by remember { mutableStateOf(customTitle) }
-        AlertDialog(
-            onDismissRequest = { showCustomTitleDialog = false },
-            containerColor = if (hasBlurBackground) (if (isDarkTheme) Color(0xFF1E1E1E).copy(alpha = 0.95f) else Color(0xFFF5F5F5).copy(alpha = 0.95f)) else MaterialTheme.colorScheme.surfaceContainerHigh,
-            title = {
-                Text(
-                    stringResource(R.string.custom_title),
-                    color = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                OutlinedTextField(
-                    value = tempTitle,
-                    onValueChange = { tempTitle = it },
-                    label = { Text("Titulo") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.onSurface,
-                        unfocusedTextColor = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.onSurface,
-                        focusedBorderColor = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = if (hasBlurBackground) Color.White.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline,
-                        focusedLabelColor = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.primary,
-                        unfocusedLabelColor = if (hasBlurBackground) Color.White.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
-                    ),
-                    trailingIcon = {
-                        IconButton(onClick = { tempTitle = "" }) {
-                            Icon(
-                                Icons.Default.Refresh,
-                                contentDescription = stringResource(R.string.restore_default_title),
-                                tint = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    customTitle = tempTitle
-                    settingsManager.customTitle = tempTitle
-                    showCustomTitleDialog = false
-                }) {
-                    Text(
-                        stringResource(R.string.ok),
-                        color = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.primary
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCustomTitleDialog = false }) {
-                    Text(
-                        stringResource(R.string.cancel),
-                        color = if (hasBlurBackground) Color.White.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            },
-            shape = RoundedCornerShape(28.dp)
-        )
+    LaunchedEffect(pagerState.currentPage) {
+        tabRowState.animateScrollToItem(pagerState.currentPage)
     }
 
-    if (showAppIconDialog) {
-        AppIconDialog(
-            currentIcon = appIconKey,
-            currentSong = currentSong,
-            onDismiss = { showAppIconDialog = false },
-            onSelectIcon = { newIcon ->
-                appIconKey = newIcon
-                AppIconManager.applyAppIcon(context, newIcon)
-                showAppIconDialog = false
-                Toast.makeText(context, context.getString(R.string.app_icon_applied), Toast.LENGTH_SHORT).show()
-            }
-        )
+    BackHandler(enabled = isSearchActive) {
+        isSearchActive = false
+        searchQuery = ""
+    }
+
+    val searchIndex = buildCustomizationSearchIndex(context)
+
+    val filteredResults = remember(searchQuery, searchIndex) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) emptyList()
+        else searchIndex.filter { item ->
+            item.title.lowercase().contains(q) ||
+                item.subtitle.lowercase().contains(q) ||
+                item.keywords.lowercase().contains(q)
+        }
     }
 
     AppBlurBackdrop(
@@ -259,1006 +203,400 @@ fun CustomizationScreen(
         currentSong = currentSong
     ) {
         Scaffold(
-            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-            containerColor = if (hasBlurBackground && currentSong != null) Color.Transparent else MaterialTheme.colorScheme.surface,
+            containerColor = if (hasActiveBlur) Color.Transparent else MaterialTheme.colorScheme.surface,
             topBar = {
-                LargeTopAppBar(
-                    title = {
-                        Text(
-                            stringResource(R.string.customization),
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.headlineLarge,
-                            color = if (hasBlurBackground && currentSong != null) Color.White else MaterialTheme.colorScheme.primary
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(
-                            onClick = onBack,
-                            modifier = Modifier.bounceClick()
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = if (hasBlurBackground && currentSong != null) Color.White.copy(alpha = 0.15f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = stringResource(R.string.cd_back),
-                                        tint = if (hasBlurBackground && currentSong != null) Color.White else MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(24.dp)
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    TopAppBar(
+                        title = {
+                            if (isSearchActive) {
+                                TextField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    placeholder = {
+                                        Text(
+                                            text = "Buscar ajuste visual...",
+                                            color = if (hasActiveBlur) Color.White.copy(alpha = 0.65f) else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = TextFieldDefaults.colors(
+                                        focusedContainerColor = Color.Transparent,
+                                        unfocusedContainerColor = Color.Transparent,
+                                        focusedIndicatorColor = Color.Transparent,
+                                        unfocusedIndicatorColor = Color.Transparent,
+                                        focusedTextColor = if (hasActiveBlur) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        unfocusedTextColor = if (hasActiveBlur) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        cursorColor = if (hasActiveBlur) Color.White else MaterialTheme.colorScheme.primary
                                     )
-                                }
-                            }
-                        }
-                    },
-                    scrollBehavior = scrollBehavior,
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = if (hasBlurBackground && currentSong != null) Color.Transparent else MaterialTheme.colorScheme.surface,
-                        scrolledContainerColor = if (hasBlurBackground && currentSong != null) Color.Transparent else MaterialTheme.colorScheme.surface,
-                        titleContentColor = if (hasBlurBackground && currentSong != null) Color.White else MaterialTheme.colorScheme.onSurface
-                    )
-                )
-            }
-        ) { innerPadding ->
-            Column(
-                modifier = Modifier
-                    .padding(innerPadding)
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-            ) {
-            SettingsSection(title = stringResource(R.string.general)) {
-                SettingsPreferenceItem(
-                    headlineText = stringResource(R.string.app_icon_title),
-                    supportingText = when (appIconKey) {
-                        AppIconManager.ICON_DYNAMIC -> stringResource(R.string.app_icon_dynamic)
-                        AppIconManager.ICON_MONO_WHITE -> stringResource(R.string.app_icon_mono_white)
-                        AppIconManager.ICON_MONO_BLACK -> stringResource(R.string.app_icon_mono_black)
-                        else -> stringResource(R.string.app_icon_default)
-                    },
-                    icon = Icons.Default.Apps,
-                    position = SectionPosition.FIRST,
-                    onClick = { showAppIconDialog = true }
-                )
-
-                SettingsPreferenceItem(
-                    headlineText = stringResource(R.string.custom_title),
-                    supportingText = if (customTitle.isEmpty()) "Lune" else customTitle,
-                    icon = Icons.Default.Edit,
-                    position = SectionPosition.MIDDLE,
-                    onClick = { showCustomTitleDialog = true }
-                )
-
-                SettingsPreferenceItem(
-                    headlineText = stringResource(R.string.section_customization),
-                    supportingText = stringResource(R.string.section_customization_desc),
-                    icon = Icons.Default.ViewAgenda,
-                    position = SectionPosition.MIDDLE,
-                    trailingContent = {
-                        BouncySwitch(
-                            checked = isSectionCustomizationEnabled,
-                            onCheckedChange = { enabled ->
-                                isSectionCustomizationEnabled = enabled
-                                settingsManager.isSectionCustomizationEnabled = enabled
-                                if (!enabled) {
-                                    hiddenSectionTabs = emptySet()
-                                    settingsManager.hiddenSectionTabs = emptySet()
-                                }
-                            },
-                            thumbContent = {
-                                Icon(
-                                    imageVector = if (isSectionCustomizationEnabled) Icons.Default.Check else Icons.Default.Close,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            } else {
+                                Text(
+                                    text = stringResource(R.string.customization),
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = if (hasActiveBlur) Color.White else MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                        )
-                    }
-                )
-
-                if (isSectionCustomizationEnabled) {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 1.dp),
-                        shape = RoundedCornerShape(4.dp),
-                        color = if (hasBlurBackground) (if (isDarkTheme) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.22f)) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        tonalElevation = if (hasBlurBackground) 0.dp else 1.dp
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceEvenly
-                        ) {
-                            val sectionItems = listOf(
-                                "ALL" to Icons.Default.LibraryMusic,
-                                "FAVORITES" to Icons.Default.Favorite,
-                                "PLAYLISTS" to Icons.AutoMirrored.Filled.QueueMusic,
-                                "ALBUMS" to Icons.Default.Album,
-                                "ARTISTS" to Icons.Default.Person,
-                                "GENRES" to Icons.Default.Category,
-                                "FOLDERS" to Icons.Default.Folder
-                            )
-
-                            sectionItems.forEach { (key, icon) ->
-                                val isActive = key !in hiddenSectionTabs
-                                Surface(
-                                    onClick = {
-                                        val newHidden = hiddenSectionTabs.toMutableSet()
-                                        if (isActive) newHidden.add(key) else newHidden.remove(key)
-                                        hiddenSectionTabs = newHidden
-                                        settingsManager.hiddenSectionTabs = newHidden
-                                    },
-                                    shape = CircleShape,
-                                    color = if (isActive) {
-                                        if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.primary
+                        },
+                        navigationIcon = {
+                            IconButton(
+                                onClick = {
+                                    if (isSearchActive) {
+                                        isSearchActive = false
+                                        searchQuery = ""
                                     } else {
-                                        if (hasBlurBackground) Color.White.copy(alpha = 0.15f) else MaterialTheme.colorScheme.secondaryContainer
-                                    },
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .bounceClick()
+                                        onBack()
+                                    }
+                                },
+                                modifier = Modifier.bounceClick()
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (hasActiveBlur) Color.White.copy(alpha = 0.15f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
+                                    modifier = Modifier.size(40.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
-                                            icon,
-                                            contentDescription = null,
-                                            tint = if (isActive) {
-                                                if (hasBlurBackground) Color.Black else MaterialTheme.colorScheme.onPrimary
-                                            } else {
-                                                if (hasBlurBackground) Color.White.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSecondaryContainer
-                                            },
+                                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                            contentDescription = stringResource(R.string.cd_back),
+                                            tint = if (hasActiveBlur) Color.White else MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(22.dp)
                                         )
                                     }
                                 }
                             }
+                        },
+                        actions = {
+                            IconButton(
+                                onClick = {
+                                    if (isSearchActive) {
+                                        if (searchQuery.isNotEmpty()) {
+                                            searchQuery = ""
+                                        } else {
+                                            isSearchActive = false
+                                        }
+                                    } else {
+                                        isSearchActive = true
+                                    }
+                                },
+                                modifier = Modifier.bounceClick()
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (hasActiveBlur) Color.White.copy(alpha = 0.15f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = if (isSearchActive) Icons.Default.Close else Icons.Default.Search,
+                                            contentDescription = null,
+                                            tint = if (hasActiveBlur) Color.White else MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = Color.Transparent,
+                            scrolledContainerColor = Color.Transparent
+                        )
+                    )
+
+                    // Barra de pestañas tipo píldora (se oculta al escribir en búsqueda)
+                    if (!isSearchActive || searchQuery.isBlank()) {
+                        LazyRow(
+                            state = tabRowState,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            itemsIndexed(tabs) { index, tab ->
+                                val isSelected = pagerState.currentPage == index
+                                val pillBg = when {
+                                    isSelected && hasActiveBlur -> Color.White
+                                    isSelected -> MaterialTheme.colorScheme.primary
+                                    hasActiveBlur -> Color.White.copy(alpha = 0.14f)
+                                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                                }
+                                val pillContent = when {
+                                    isSelected && hasActiveBlur -> Color.Black
+                                    isSelected -> MaterialTheme.colorScheme.onPrimary
+                                    hasActiveBlur -> Color.White.copy(alpha = 0.9f)
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+
+                                Surface(
+                                    onClick = {
+                                        scope.launch {
+                                            pagerState.animateScrollToPage(index)
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    color = pillBg,
+                                    border = if (!isSelected && hasActiveBlur) {
+                                        BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
+                                    } else null,
+                                    modifier = Modifier.bounceClick()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = tab.icon,
+                                            contentDescription = null,
+                                            tint = pillContent,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = stringResource(tab.labelRes),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            color = pillContent,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-
-                SettingsPreferenceItem(
-                    headlineText = stringResource(R.string.use_custom_colors),
-                    supportingText = stringResource(R.string.use_custom_colors_desc),
-                    icon = Icons.Default.Palette,
-                    position = SectionPosition.MIDDLE,
-                    trailingContent = {
-                        BouncySwitch(
-                            checked = useCustomColors,
-                            onCheckedChange = onCustomColorsChanged,
-                            thumbContent = {
-                                Icon(
-                                    imageVector = if (useCustomColors) Icons.Default.Check else Icons.Default.Close,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+            }
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .padding(innerPadding)
+                    .fillMaxSize()
+            ) {
+                AnimatedContent(
+                    targetState = isSearchActive && searchQuery.isNotBlank(),
+                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    label = "customizationSearchSwap"
+                ) { showingSearchResults ->
+                    if (showingSearchResults) {
+                        if (filteredResults.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(32.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "No se encontraron ajustes para \"$searchQuery\"",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = if (hasActiveBlur) Color.White.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                        )
-                    }
-                )
-
-                if (useCustomColors) {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 1.dp),
-                        shape = RoundedCornerShape(4.dp),
-                        color = if (hasBlurBackground) (if (isDarkTheme) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.22f)) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        tonalElevation = if (hasBlurBackground) 0.dp else 1.dp
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                text = stringResource(R.string.color_palette),
-                                fontWeight = FontWeight.Bold,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceEvenly
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                val palettes = listOf(
-                                    0 to Color(0xFF6650a4),
-                                    1 to Color(0xFFB04B38),
-                                    2 to Color(0xFF386B52),
-                                    3 to Color(0xFF2E6580),
-                                    4 to Color(0xFF6E568F),
-                                    5 to Color(0xFF7F5700),
-                                    6 to (if (isDarkTheme) Color(0xFF1E1E22) else Color(0xFF141316))
-                                )
-                                palettes.forEach { (index, color) ->
-                                    val isSelected = customColorPalette == index
-                                    Box(
+                                items(filteredResults) { result ->
+                                    Surface(
                                         modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(CircleShape)
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(22.dp))
                                             .bounceClick()
-                                            .clickable { onPaletteChanged(index) },
-                                        contentAlignment = Alignment.Center
+                                            .clickable {
+                                                isSearchActive = false
+                                                searchQuery = ""
+                                                if (result.externalAction != null) {
+                                                    result.externalAction.invoke()
+                                                } else if (result.targetTab != null) {
+                                                    scope.launch {
+                                                        pagerState.animateScrollToPage(result.targetTab.ordinal)
+                                                    }
+                                                }
+                                            },
+                                        shape = RoundedCornerShape(22.dp),
+                                        color = if (hasActiveBlur) {
+                                            if (isDarkTheme) Color.White.copy(alpha = 0.11f) else Color.Black.copy(alpha = 0.24f)
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                                        }
                                     ) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = color,
-                                            modifier = Modifier.fillMaxSize(),
-                                            border = if (isSelected) androidx.compose.foundation.BorderStroke(
-                                                3.dp,
-                                                if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.onSurface
-                                            ) else if (index == 6) androidx.compose.foundation.BorderStroke(
-                                                1.5.dp,
-                                                if (hasBlurBackground) Color.White.copy(alpha = 0.45f)
-                                                else (if (isDarkTheme) Color.White.copy(alpha = 0.35f) else Color.Black.copy(alpha = 0.20f))
-                                            ) else null
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            if (isSelected) {
-                                                Box(
-                                                    contentAlignment = Alignment.Center,
-                                                    modifier = Modifier.fillMaxSize()
-                                                ) {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = if (hasActiveBlur) Color.White.copy(alpha = 0.16f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                                                modifier = Modifier.size(40.dp)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
                                                     Icon(
-                                                        Icons.Default.Brush,
+                                                        imageVector = result.icon,
                                                         contentDescription = null,
-                                                        tint = Color.White,
+                                                        tint = if (hasActiveBlur) Color.White else MaterialTheme.colorScheme.primary,
                                                         modifier = Modifier.size(20.dp)
                                                     )
                                                 }
                                             }
+                                            Spacer(modifier = Modifier.width(14.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = result.title,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (hasActiveBlur) Color.White else MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = result.subtitle,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = if (hasActiveBlur) Color.White.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                contentDescription = null,
+                                                tint = if (hasActiveBlur) Color.White.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                         }
                                     }
                                 }
                             }
                         }
-                    }
-                }
-
-                SettingsPreferenceItem(
-                    headlineText = stringResource(R.string.amoled_pitch_black),
-                    supportingText = stringResource(R.string.amoled_pitch_black_desc),
-                    icon = Icons.Default.PhoneAndroid,
-                    position = SectionPosition.MIDDLE,
-                    trailingContent = {
-                        BouncySwitch(
-                            checked = useAmoledPitchBlack,
-                            onCheckedChange = onAmoledChanged,
-                            thumbContent = {
-                                Icon(
-                                    imageVector = if (useAmoledPitchBlack) Icons.Default.Check else Icons.Default.Close,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                    } else {
+                        HorizontalPager(
+                            state = pagerState,
+                            modifier = Modifier.fillMaxSize()
+                        ) { page ->
+                            when (tabs[page]) {
+                                CustomizationTab.GENERAL -> GeneralCustomizationSection(
+                                    settingsManager = settingsManager,
+                                    currentSong = currentSong,
+                                    hasBlurBackground = hasBlurBackground,
+                                    isDarkTheme = isDarkTheme,
+                                    isHapticVibrationEnabled = isHapticVibrationEnabled,
+                                    isCinematicEnabled = isCinematicEnabled,
+                                    onHapticChanged = onHapticChanged,
+                                    onCinematicChanged = onCinematicChanged
                                 )
-                            }
-                        )
-                    }
-                )
-
-                var showAiSection by remember { mutableStateOf(settingsManager.showAiSection) }
-                SettingsPreferenceItem(
-                    headlineText = stringResource(R.string.show_ai_section),
-                    supportingText = stringResource(R.string.show_ai_section_desc),
-                    icon = Icons.Default.AutoAwesome,
-                    position = SectionPosition.LAST,
-                    trailingContent = {
-                        BouncySwitch(
-                            checked = showAiSection,
-                            onCheckedChange = { enabled ->
-                                showAiSection = enabled
-                                settingsManager.showAiSection = enabled
-                            },
-                            thumbContent = {
-                                Icon(
-                                    imageVector = if (showAiSection) Icons.Default.Check else Icons.Default.Close,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                CustomizationTab.THEME -> ThemeCustomizationSection(
+                                    settingsManager = settingsManager,
+                                    hasBlurBackground = hasBlurBackground,
+                                    isDarkTheme = isDarkTheme,
+                                    themeMode = themeMode,
+                                    useCustomColors = useCustomColors,
+                                    customColorPalette = customColorPalette,
+                                    useAmoledPitchBlack = useAmoledPitchBlack,
+                                    onThemeModeChanged = onThemeModeChanged,
+                                    onCustomColorsChanged = onCustomColorsChanged,
+                                    onColorPaletteChanged = onPaletteChanged,
+                                    onAmoledChanged = onAmoledChanged
                                 )
-                            }
-                        )
-                    }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-            val context = LocalContext.current
-            SettingsSection(title = stringResource(R.string.media_player)) {
-                SettingsPreferenceItem(
-                    headlineText = stringResource(R.string.haptic_vibration),
-                    supportingText = stringResource(R.string.haptic_vibration_desc),
-                    icon = androidx.compose.material.icons.Icons.Default.PhoneAndroid,
-                    position = SectionPosition.FIRST,
-                    trailingContent = {
-                        BouncySwitch(
-                            checked = isHapticVibrationEnabled,
-                            onCheckedChange = onHapticChanged,
-                            thumbContent = {
-                                Icon(
-                                    imageVector = if (isHapticVibrationEnabled) Icons.Default.Check else Icons.Default.Close,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                CustomizationTab.BLUR -> BlurCustomizationSection(
+                                    settingsManager = settingsManager,
+                                    currentSong = currentSong,
+                                    hasBlurBackground = hasBlurBackground,
+                                    isDarkTheme = isDarkTheme
                                 )
-                            }
-                        )
-                    }
-                )
-
-                // Song Info: tap to open bitrate location dialog
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 1.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .clickable { showBitrateSheet = true },
-                    shape = RoundedCornerShape(4.dp),
-                    color = if (hasBlurBackground) (if (isDarkTheme) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.22f)) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                    tonalElevation = if (hasBlurBackground) 0.dp else 1.dp
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = if (hasBlurBackground) Color.White.copy(alpha = 0.15f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
-                            modifier = Modifier.size(40.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Default.MusicNote,
-                                    contentDescription = null,
-                                    tint = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
+                                CustomizationTab.FONT -> FontCustomizationSection(
+                                    settingsManager = settingsManager,
+                                    currentSong = currentSong,
+                                    hasBlurBackground = hasBlurBackground,
+                                    isDarkTheme = isDarkTheme
                                 )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(16.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                stringResource(R.string.song_info),
-                                fontWeight = FontWeight.Bold,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                stringResource(R.string.song_info_desc),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (hasBlurBackground) Color.White.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-
-                SettingsPreferenceItem(
-                    headlineText = stringResource(R.string.cinematic_player),
-                    supportingText = stringResource(R.string.cinematic_player_desc),
-                    icon = androidx.compose.material.icons.Icons.Default.AutoAwesome,
-                    position = SectionPosition.MIDDLE,
-                    trailingContent = {
-                        BouncySwitch(
-                            checked = isCinematicEnabled,
-                            onCheckedChange = onCinematicChanged,
-                            thumbContent = {
-                                Icon(
-                                    imageVector = if (isCinematicEnabled) Icons.Default.Check else Icons.Default.Close,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(SwitchDefaults.IconSize)
-                                )
-                            }
-                        )
-                    }
-                )
-
-                SettingsPreferenceItem(
-                    headlineText = stringResource(R.string.quick_player),
-                    supportingText = stringResource(R.string.use_quick_player_desc),
-                    icon = Icons.Default.Speed,
-                    position = SectionPosition.MIDDLE,
-                    trailingContent = {
-                        BouncySwitch(
-                            checked = useQuickPlayer,
-                            onCheckedChange = {
-                                useQuickPlayer = it
-                                settingsManager.useQuickPlayer = it
-                            },
-                            thumbContent = {
-                                Icon(
-                                    imageVector = if (useQuickPlayer) Icons.Default.Check else Icons.Default.Close,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(SwitchDefaults.IconSize)
-                                )
-                            }
-                        )
-                    }
-                )
-
-                SettingsPreferenceItem(
-                    headlineText = stringResource(R.string.player_customization),
-                    supportingText = stringResource(R.string.player_customization_desc),
-                    icon = Icons.Default.Tune,
-                    position = SectionPosition.LAST,
-                    onClick = {
-                        context.startActivity(Intent(context, PlayerCustomizationActivity::class.java))
-                    }
-                )
-            }
-            Spacer(modifier = Modifier.height(16.dp))
-            SettingsSection(title = stringResource(R.string.other)) {
-                SettingsPreferenceItem(
-                    headlineText = stringResource(R.string.widget_customization),
-                    supportingText = stringResource(R.string.widget_customization_desc),
-                    icon = Icons.Default.Widgets,
-                    position = SectionPosition.FIRST,
-                    onClick = {
-                        context.startActivity(Intent(context, WidgetCustomizationActivity::class.java))
-                    }
-                )
-                SettingsPreferenceItem(
-                    headlineText = stringResource(R.string.gesture),
-                    supportingText = stringResource(R.string.gesture_desc),
-                    icon = Icons.Default.Gesture,
-                    position = SectionPosition.MIDDLE,
-                    onClick = {
-                        context.startActivity(Intent(context, GestureCustomizationActivity::class.java))
-                    }
-                )
-                SettingsPreferenceItem(
-                    headlineText = stringResource(R.string.blur),
-                    supportingText = stringResource(R.string.blur_desc),
-                    icon = Icons.Default.BlurOn,
-                    position = SectionPosition.MIDDLE,
-                    onClick = {
-                        context.startActivity(Intent(context, BlurCustomizationActivity::class.java))
-                    }
-                )
-                SettingsPreferenceItem(
-                    headlineText = stringResource(R.string.font_customization),
-                    supportingText = stringResource(R.string.font_customization_desc),
-                    icon = Icons.Default.TextFields,
-                    position = SectionPosition.MIDDLE,
-                    onClick = {
-                        context.startActivity(Intent(context, FontCustomizationActivity::class.java))
-                    }
-                )
-                SettingsPreferenceItem(
-                    headlineText = stringResource(R.string.crossfade_time),
-                    supportingText = stringResource(R.string.crossfade_time_desc),
-                    icon = Icons.Default.Tune,
-                    position = SectionPosition.MIDDLE,
-                    trailingContent = {
-                        BouncySwitch(
-                            checked = isCrossfadeCustomDuration,
-                            onCheckedChange = {
-                                isCrossfadeCustomDuration = it
-                                settingsManager.isCrossfadeCustomDuration = it
-                            },
-                            thumbContent = {
-                                Icon(
-                                    imageVector = if (isCrossfadeCustomDuration) Icons.Default.Check else Icons.Default.Close,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(SwitchDefaults.IconSize)
-                                )
-                            }
-                        )
-                    }
-                )
-                AnimatedVisibility(
-                    visible = isCrossfadeCustomDuration,
-                    enter = expandVertically(),
-                    exit = shrinkVertically()
-                ) {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 1.dp),
-                        shape = RoundedCornerShape(4.dp),
-                        color = if (hasBlurBackground) (if (isDarkTheme) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.22f)) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        tonalElevation = if (hasBlurBackground) 0.dp else 1.dp
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 12.dp)
-                        ) {
-                            Text(
-                                text = "${crossfadeDurationSeconds}s",
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.primary
-                            )
-                            Slider(
-                                value = crossfadeDurationSeconds.toFloat(),
-                                onValueChange = {
-                                    crossfadeDurationSeconds = it.toInt()
-                                    settingsManager.crossfadeDurationSeconds = it.toInt()
-                                },
-                                valueRange = 1f..12f,
-                                steps = 10,
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = SliderDefaults.colors(
-                                    thumbColor = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.primary,
-                                    activeTrackColor = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.primary,
-                                    inactiveTrackColor = if (hasBlurBackground) Color.White.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceVariant,
-                                    activeTickColor = if (hasBlurBackground) Color.Black.copy(alpha = 0.4f) else MaterialTheme.colorScheme.onPrimary,
-                                    inactiveTickColor = if (hasBlurBackground) Color.White.copy(alpha = 0.4f) else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("1s", style = MaterialTheme.typography.bodySmall, color = if (hasBlurBackground) Color.White.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("12s", style = MaterialTheme.typography.bodySmall, color = if (hasBlurBackground) Color.White.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
                 }
-                SettingsPreferenceItem(
-                    headlineText = stringResource(R.string.seamless_looping),
-                    supportingText = stringResource(R.string.seamless_looping_desc),
-                    icon = Icons.Default.AllInclusive,
-                    position = SectionPosition.MIDDLE,
-                    trailingContent = {
-                        BouncySwitch(
-                            checked = seamlessLooping,
-                            onCheckedChange = {
-                                seamlessLooping = it
-                                settingsManager.seamlessLooping = it
-                                com.demonlab.lune.tools.PlaybackManager.getInstance(context).updateLoopingState()
-                            },
-                            thumbContent = {
-                                Icon(
-                                    imageVector = if (seamlessLooping) Icons.Default.Check else Icons.Default.Close,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(SwitchDefaults.IconSize)
-                                )
-                            }
-                        )
-                    }
-                )
-
-                SettingsPreferenceItem(
-                    headlineText = stringResource(R.string.scroll_to_top_button),
-                    supportingText = stringResource(R.string.scroll_to_top_button_desc),
-                    icon = Icons.Default.KeyboardArrowUp,
-                    position = SectionPosition.LAST,
-                    trailingContent = {
-                        BouncySwitch(
-                            checked = isScrollToTopEnabled,
-                            onCheckedChange = {
-                                isScrollToTopEnabled = it
-                                settingsManager.isScrollToTopEnabled = it
-                            },
-                            thumbContent = {
-                                Icon(
-                                    imageVector = if (isScrollToTopEnabled) Icons.Default.Check else Icons.Default.Close,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(SwitchDefaults.IconSize)
-                                )
-                            }
-                        )
-                    }
-                )
             }
         }
     }
-
-    if (showBitrateSheet) {
-        var tempOnList by remember { mutableStateOf(settingsManager.isBitrateOnList) }
-        var tempOnPlayer by remember { mutableStateOf(settingsManager.isBitrateOnPlayer) }
-        AlertDialog(
-            onDismissRequest = { showBitrateSheet = false },
-            containerColor = if (hasBlurBackground) (if (isDarkTheme) Color(0xFF1E1E1E).copy(alpha = 0.95f) else Color(0xFFF5F5F5).copy(alpha = 0.95f)) else MaterialTheme.colorScheme.surfaceContainerHigh,
-            title = {
-                Text(
-                    stringResource(R.string.song_info),
-                    fontWeight = FontWeight.Bold,
-                    color = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.onSurface
-                )
-            },
-            text = {
-                Column {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { tempOnList = !tempOnList }
-                            .padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(
-                            checked = tempOnList,
-                            onCheckedChange = { tempOnList = it },
-                            colors = CheckboxDefaults.colors(
-                                checkedColor = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.primary,
-                                checkmarkColor = if (hasBlurBackground) Color.Black else MaterialTheme.colorScheme.onPrimary,
-                                uncheckedColor = if (hasBlurBackground) Color.White.copy(alpha = 0.6f) else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            stringResource(R.string.show_in_song_list),
-                            color = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { tempOnPlayer = !tempOnPlayer }
-                            .padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(
-                            checked = tempOnPlayer,
-                            onCheckedChange = { tempOnPlayer = it },
-                            colors = CheckboxDefaults.colors(
-                                checkedColor = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.primary,
-                                checkmarkColor = if (hasBlurBackground) Color.Black else MaterialTheme.colorScheme.onPrimary,
-                                uncheckedColor = if (hasBlurBackground) Color.White.copy(alpha = 0.6f) else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            stringResource(R.string.show_in_full_player),
-                            color = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        settingsManager.isBitrateOnList = tempOnList
-                        settingsManager.isBitrateOnPlayer = tempOnPlayer
-                        showBitrateSheet = false
-                    },
-                    shape = RoundedCornerShape(percent = 50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.primary,
-                        contentColor = if (hasBlurBackground) Color.Black else MaterialTheme.colorScheme.onPrimary
-                    )
-                ) {
-                    Text(stringResource(R.string.save), fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                Button(
-                    onClick = { showBitrateSheet = false },
-                    shape = RoundedCornerShape(percent = 50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (hasBlurBackground) Color.White.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                ) {
-                    Text(stringResource(R.string.cancel))
-                }
-            },
-            shape = RoundedCornerShape(28.dp)
-        )
-    }
-}
 }
 
 @Composable
-fun AppIconDialog(
-    currentIcon: String,
-    currentSong: Song? = null,
-    onDismiss: () -> Unit,
-    onSelectIcon: (String) -> Unit
-) {
-    val context = LocalContext.current
-    val blurColors = rememberBlurSheetColors(currentSong)
-    var selectedIconKey by remember { mutableStateOf(currentIcon) }
+private fun buildCustomizationSearchIndex(context: Context): List<CustomizationSearchItem> {
+    val generalLabel = stringResource(R.string.general)
+    val themeLabel = stringResource(R.string.theme)
+    val blurLabel = stringResource(R.string.blur)
+    val fontLabel = stringResource(R.string.font_customization)
 
-    val iconOptions = listOf(
-        IconOptionData(
-            key = AppIconManager.ICON_DEFAULT,
-            nameRes = R.string.app_icon_default,
-            msgRes = R.string.app_icon_msg_default,
-            bgColor = Color(0xFF554492),
-            fgDrawableRes = R.drawable.ic_launcher_foreground,
-            accentColor = Color(0xFF8E7CE6)
-        ),
-        IconOptionData(
-            key = AppIconManager.ICON_DYNAMIC,
-            nameRes = R.string.app_icon_dynamic,
-            msgRes = R.string.app_icon_msg_dynamic,
-            bgColor = if (blurColors.hasBlur) blurColors.primaryTint else MaterialTheme.colorScheme.primary,
-            fgDrawableRes = R.drawable.ic_launcher_dynamic_foreground,
-            accentColor = blurColors.primaryTint
-        ),
-        IconOptionData(
-            key = AppIconManager.ICON_MONO_WHITE,
-            nameRes = R.string.app_icon_mono_white,
-            msgRes = R.string.app_icon_msg_mono_white,
-            bgColor = Color.White,
-            fgDrawableRes = R.drawable.ic_launcher_mono_white_foreground,
-            accentColor = Color(0xFF78909C)
-        ),
-        IconOptionData(
-            key = AppIconManager.ICON_MONO_BLACK,
-            nameRes = R.string.app_icon_mono_black,
-            msgRes = R.string.app_icon_msg_mono_black,
-            bgColor = Color(0xFF141416),
-            fgDrawableRes = R.drawable.ic_launcher_mono_black_foreground,
-            accentColor = Color(0xFFB0BEC5)
+    val appIconTitle = stringResource(R.string.app_icon_title)
+    val customTitle = stringResource(R.string.custom_title)
+    val sectionTitle = stringResource(R.string.section_customization)
+    val aiTitle = stringResource(R.string.show_ai_section)
+    val hapticTitle = stringResource(R.string.haptic_vibration)
+    val songInfoTitle = stringResource(R.string.song_info)
+    val cinematicTitle = stringResource(R.string.cinematic_player)
+    val quickPlayerTitle = stringResource(R.string.quick_player)
+    val crossfadeTitle = stringResource(R.string.crossfade_time)
+    val loopingTitle = stringResource(R.string.seamless_looping)
+    val scrollTopTitle = stringResource(R.string.scroll_to_top_button)
+
+    val themeModeTitle = stringResource(R.string.theme_mode_title)
+    val amoledTitle = stringResource(R.string.amoled_pitch_black)
+    val colorsTitle = stringResource(R.string.use_custom_colors)
+
+    val enableBlurTitle = stringResource(R.string.enable_blur)
+    val fontSizeTitle = stringResource(R.string.font_size)
+    val importFontTitle = stringResource(R.string.font_import_button)
+
+    val playerCustTitle = stringResource(R.string.player_customization)
+    val widgetCustTitle = stringResource(R.string.widget_customization)
+    val gestureTitle = stringResource(R.string.gesture)
+
+    return remember(context, generalLabel, themeLabel, blurLabel, fontLabel) {
+        listOf(
+            // General
+            CustomizationSearchItem(appIconTitle, generalLabel, "icono icon app launcher", Icons.Default.Apps, CustomizationTab.GENERAL),
+            CustomizationSearchItem(customTitle, generalLabel, "titulo nombre lune header", Icons.Default.Edit, CustomizationTab.GENERAL),
+            CustomizationSearchItem(sectionTitle, generalLabel, "secciones pestañas tabs biblioteca", Icons.Default.ViewAgenda, CustomizationTab.GENERAL),
+            CustomizationSearchItem(aiTitle, generalLabel, "ia ai mixes recomendaciones", Icons.Default.AutoAwesome, CustomizationTab.GENERAL),
+            CustomizationSearchItem(hapticTitle, generalLabel, "vibracion haptica feedback", Icons.Default.PhoneAndroid, CustomizationTab.GENERAL),
+            CustomizationSearchItem(songInfoTitle, generalLabel, "bitrate flac calidad info cancion", Icons.Default.MusicNote, CustomizationTab.GENERAL),
+            CustomizationSearchItem(cinematicTitle, generalLabel, "cinematico reproductor", Icons.Default.AutoAwesome, CustomizationTab.GENERAL),
+            CustomizationSearchItem(quickPlayerTitle, generalLabel, "reproductor rapido quick player", Icons.Default.Speed, CustomizationTab.GENERAL),
+            CustomizationSearchItem(crossfadeTitle, generalLabel, "crossfade fundido segundos transicion", Icons.Default.Tune, CustomizationTab.GENERAL),
+            CustomizationSearchItem(loopingTitle, generalLabel, "bucle loop repeticion", Icons.Default.AllInclusive, CustomizationTab.GENERAL),
+            CustomizationSearchItem(scrollTopTitle, generalLabel, "subir arriba boton scroll", Icons.Default.KeyboardArrowUp, CustomizationTab.GENERAL),
+            // Tema
+            CustomizationSearchItem(themeModeTitle, themeLabel, "tema claro oscuro sistema dark light auto", Icons.Default.DarkMode, CustomizationTab.THEME),
+            CustomizationSearchItem(amoledTitle, themeLabel, "amoled oled negro puro pitch black", Icons.Default.DarkMode, CustomizationTab.THEME),
+            CustomizationSearchItem(colorsTitle, themeLabel, "colores paleta acento material custom", Icons.Default.Palette, CustomizationTab.THEME),
+            // Blur y Shaders
+            CustomizationSearchItem(enableBlurTitle, blurLabel, "blur desenfoque vidrio glass", Icons.Default.BlurOn, CustomizationTab.BLUR),
+            CustomizationSearchItem("Fondos generativos (AGSL)", blurLabel, "shader agsl mesh gradient aurora grano grain velocidad", Icons.Default.AutoAwesome, CustomizationTab.BLUR),
+            // Fuentes
+            CustomizationSearchItem(fontSizeTitle, fontLabel, "tamaño fuente escala texto letra", Icons.Default.TextFields, CustomizationTab.FONT),
+            CustomizationSearchItem(importFontTitle, fontLabel, "importar ttf otf tipografia casete quicksand", Icons.Default.FontDownload, CustomizationTab.FONT),
+            // Pendientes de integrar en Tanda 2
+            CustomizationSearchItem(
+                title = playerCustTitle,
+                subtitle = "Abrir pantalla de reproductor",
+                keywords = "reproductor controles barra progreso caratula",
+                icon = Icons.Default.Tune,
+                externalAction = { context.startActivity(Intent(context, PlayerCustomizationActivity::class.java)) }
+            ),
+            CustomizationSearchItem(
+                title = widgetCustTitle,
+                subtitle = "Abrir pantalla de widgets",
+                keywords = "widget escritorio pantalla inicio vinilo",
+                icon = Icons.Default.Widgets,
+                externalAction = { context.startActivity(Intent(context, WidgetCustomizationActivity::class.java)) }
+            ),
+            CustomizationSearchItem(
+                title = gestureTitle,
+                subtitle = "Abrir pantalla de gestos",
+                keywords = "gestos swipe deslizar",
+                icon = Icons.Default.Gesture,
+                externalAction = { context.startActivity(Intent(context, GestureCustomizationActivity::class.java)) }
+            )
         )
-    )
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        AppBlurBackdrop(
-            hasBlurBackground = blurColors.hasBlur,
-            isDarkTheme = blurColors.isDark,
-            currentSong = currentSong,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .widthIn(max = 420.dp),
-            shape = RoundedCornerShape(28.dp),
-            isSheet = true
-        ) {
-            Surface(
-                color = Color.Transparent,
-                shape = RoundedCornerShape(28.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(24.dp)
-                        .verticalScroll(rememberScrollState()),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    // Header Icon
-                    Surface(
-                        shape = CircleShape,
-                        color = if (blurColors.hasBlur) blurColors.primaryTint.copy(alpha = 0.2f) else MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(52.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.Apps,
-                                contentDescription = null,
-                                tint = blurColors.primaryTint,
-                                modifier = Modifier.size(26.dp)
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Text(
-                        text = stringResource(R.string.app_icon_title),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = blurColors.textColor,
-                        textAlign = TextAlign.Center
-                    )
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    Text(
-                        text = stringResource(R.string.app_icon_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = blurColors.textSecondaryColor,
-                        textAlign = TextAlign.Center
-                    )
-
-                    Spacer(modifier = Modifier.height(20.dp))
-
-                    // 2x2 Grid of Icon Cards
-                    val chunked = iconOptions.chunked(2)
-                    chunked.forEachIndexed { rowIndex, rowItems ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            rowItems.forEach { item ->
-                                val isSelected = selectedIconKey == item.key
-                                val scale by animateFloatAsState(
-                                    targetValue = if (isSelected) 1.08f else 1.0f,
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                                        stiffness = Spring.StiffnessLow
-                                    ),
-                                    label = "iconScale_${item.key}"
-                                )
-
-                                Surface(
-                                    onClick = { selectedIconKey = item.key },
-                                    shape = RoundedCornerShape(20.dp),
-                                    color = if (isSelected) {
-                                        if (blurColors.hasBlur) blurColors.primaryTint.copy(alpha = 0.22f) else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-                                    } else {
-                                        blurColors.itemContainerColor
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .graphicsLayer {
-                                            scaleX = scale
-                                            scaleY = scale
-                                        }
-                                        .bounceClick()
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = 16.dp, horizontal = 12.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Box(
-                                            contentAlignment = Alignment.TopEnd
-                                        ) {
-                                            // The Icon Preview
-                                            Surface(
-                                                shape = RoundedCornerShape(18.dp),
-                                                color = item.bgColor,
-                                                shadowElevation = if (isSelected) 6.dp else 2.dp,
-                                                border = if (item.key == AppIconManager.ICON_MONO_WHITE) {
-                                                    BorderStroke(1.dp, if (blurColors.isDark) Color.White.copy(alpha = 0.2f) else Color.Black.copy(alpha = 0.12f))
-                                                } else null,
-                                                modifier = Modifier.size(64.dp)
-                                            ) {
-                                                Image(
-                                                    painter = painterResource(item.fgDrawableRes),
-                                                    contentDescription = null,
-                                                    modifier = Modifier.fillMaxSize()
-                                                )
-                                            }
-
-                                            // Animated Selection Checkmark
-                                            val checkmarkScale by animateFloatAsState(
-                                                targetValue = if (isSelected) 1f else 0f,
-                                                animationSpec = spring(
-                                                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                    stiffness = Spring.StiffnessMedium
-                                                ),
-                                                label = "checkmarkScale_${item.key}"
-                                            )
-
-                                            if (checkmarkScale > 0.01f) {
-                                                Surface(
-                                                    shape = CircleShape,
-                                                    color = blurColors.primaryTint,
-                                                    modifier = Modifier
-                                                        .offset(x = 6.dp, y = (-6).dp)
-                                                        .size(22.dp)
-                                                        .graphicsLayer {
-                                                            scaleX = checkmarkScale
-                                                            scaleY = checkmarkScale
-                                                            alpha = checkmarkScale.coerceIn(0f, 1f)
-                                                        }
-                                                ) {
-                                                    Box(contentAlignment = Alignment.Center) {
-                                                        Icon(
-                                                            imageVector = Icons.Default.Check,
-                                                            contentDescription = null,
-                                                            tint = if (blurColors.isDark) Color.Black else Color.White,
-                                                            modifier = Modifier.size(13.dp)
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        Spacer(modifier = Modifier.height(10.dp))
-
-                                        Text(
-                                            text = stringResource(item.nameRes),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isSelected) blurColors.primaryTint else blurColors.textColor,
-                                            textAlign = TextAlign.Center
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        if (rowIndex < chunked.size - 1) {
-                            Spacer(modifier = Modifier.height(14.dp))
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(20.dp))
-
-                    // Animated Funny Message Bubble
-                    AnimatedContent(
-                        targetState = selectedIconKey,
-                        transitionSpec = {
-                            (slideInVertically(spring(dampingRatio = Spring.DampingRatioLowBouncy)) { it / 3 } + fadeIn(tween(220)))
-                                .togetherWith(slideOutVertically { -it / 3 } + fadeOut(tween(140)))
-                        },
-                        label = "funnyMessageTransition"
-                    ) { key ->
-                        val currentOption = iconOptions.firstOrNull { it.key == key } ?: iconOptions.first()
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = blurColors.itemContainerColor,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = currentOption.accentColor.copy(alpha = 0.16f),
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Default.AutoAwesome,
-                                            contentDescription = null,
-                                            tint = currentOption.accentColor,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    text = stringResource(currentOption.msgRes),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Medium,
-                                    color = blurColors.textColor,
-                                    lineHeight = 18.sp
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(24.dp))
-
-                    // Dialog Actions (Cancel / Apply)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TextButton(
-                            onClick = onDismiss,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.bounceClick()
-                        ) {
-                            Text(stringResource(R.string.cancel), color = blurColors.textSecondaryColor)
-                        }
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        val confirmBtnColor = if (blurColors.hasBlur) blurColors.primaryTint else MaterialTheme.colorScheme.primary
-                        val confirmTextColor = if (blurColors.hasBlur && blurColors.isDark) Color.Black else Color.White
-
-                        Button(
-                            onClick = { onSelectIcon(selectedIconKey) },
-                            shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = confirmBtnColor,
-                                contentColor = confirmTextColor
-                            ),
-                            modifier = Modifier.bounceClick()
-                        ) {
-                            Text(
-                                text = stringResource(R.string.save),
-                                fontWeight = FontWeight.SemiBold,
-                                color = confirmTextColor
-                            )
-                        }
-                    }
-                }
-            }
-        }
     }
 }
-
-private data class IconOptionData(
-    val key: String,
-    val nameRes: Int,
-    val msgRes: Int,
-    val bgColor: Color,
-    val fgDrawableRes: Int,
-    val accentColor: Color
-)
