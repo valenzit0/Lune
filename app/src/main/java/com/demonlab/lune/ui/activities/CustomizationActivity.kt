@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import com.demonlab.lune.R
 import com.demonlab.lune.tools.PlaybackManager
 import com.demonlab.lune.tools.SettingsManager
+import com.demonlab.lune.tools.Song
 import com.demonlab.lune.ui.components.AppBlurBackdrop
 import com.demonlab.lune.ui.customization.BlurCustomizationSection
 import com.demonlab.lune.ui.customization.CustomizationSearchItem
@@ -131,6 +132,21 @@ class CustomizationActivity : ComponentActivity() {
             }
         }
     }
+}
+
+@Composable
+fun AppIconDialog(
+    currentIcon: String,
+    currentSong: Song? = null,
+    onDismiss: () -> Unit,
+    onSelectIcon: (String) -> Unit
+) {
+    com.demonlab.lune.ui.customization.AppIconDialog(
+        currentIcon = currentIcon,
+        currentSong = currentSong,
+        onDismiss = onDismiss,
+        onSelectIcon = onSelectIcon
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -306,7 +322,6 @@ fun UnifiedCustomizationScreen(
                         )
                     )
 
-                    // Barra de pestañas tipo píldora (se oculta al escribir en búsqueda)
                     if (!isSearchActive || searchQuery.isBlank()) {
                         LazyRow(
                             state = tabRowState,
