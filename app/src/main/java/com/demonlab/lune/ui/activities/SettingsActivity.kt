@@ -1,111 +1,105 @@
 package com.demonlab.lune.ui.activities
 
-import android.os.Bundle
 import android.content.Intent
 import android.net.Uri
-import androidx.appcompat.app.AppCompatActivity
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.background
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Lyrics
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.AllInclusive
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.Gradient
-import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.BlurOn
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Equalizer
-import androidx.compose.material.icons.filled.HighQuality
-import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.ViewAgenda
-import androidx.compose.material.icons.filled.PhoneAndroid
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Widgets
-import androidx.compose.material.icons.filled.Gesture
-import androidx.compose.material.icons.filled.BlurOn
-import androidx.compose.material.icons.filled.TextFields
-import androidx.compose.material.icons.outlined.BrightnessAuto
-import androidx.compose.material.icons.filled.AllInclusive
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material.icons.filled.Category
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Gesture
+import androidx.compose.material.icons.filled.Gradient
+import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.ViewAgenda
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Widgets
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
-import com.demonlab.lune.tools.normalizeForSearch
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
-import androidx.appcompat.app.AppCompatDelegate
-import androidx.core.os.LocaleListCompat
-import androidx.compose.material3.*
-import com.demonlab.lune.ui.components.BouncySwitch
-import androidx.compose.runtime.*
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import android.widget.Toast
-import kotlinx.coroutines.launch
-import com.demonlab.lune.tools.PlaylistBackupManager
-import com.demonlab.lune.tools.MusicProvider
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.demonlab.lune.R
-import com.demonlab.lune.tools.SettingsManager
-import com.demonlab.lune.tools.AppIconManager
+import androidx.core.os.LocaleListCompat
 import com.demonlab.lune.BuildConfig
+import com.demonlab.lune.R
+import com.demonlab.lune.tools.MusicProvider
 import com.demonlab.lune.tools.PlaybackManager
-import androidx.compose.ui.graphics.vector.ImageVector
+import com.demonlab.lune.tools.PlaylistBackupManager
+import com.demonlab.lune.tools.SettingsManager
+import com.demonlab.lune.tools.normalizeForSearch
+import com.demonlab.lune.ui.components.BouncySwitch
+import com.demonlab.lune.ui.customization.CustomizationTab
 import com.demonlab.lune.ui.theme.LuneTheme
 import com.demonlab.lune.ui.utils.bounceClick
+import kotlinx.coroutines.launch
 
 class SettingsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -171,13 +165,11 @@ fun SettingsScreen(
     val playbackManager = remember { PlaybackManager.getInstance(context) }
     val currentSong = playbackManager.currentSong
 
-    // ─── Section 1: Tema y Apariencia ───
+    // ─── Estado visual sincronizado ───
     var themeMode by remember { mutableIntStateOf(settingsManager.themeMode) }
-    var useAmoledPitchBlack by remember { mutableStateOf(settingsManager.useAmoledPitchBlack) }
-    var useCustomColors by remember { mutableStateOf(settingsManager.useCustomColors) }
-    var customColorPalette by remember { mutableIntStateOf(settingsManager.customColorPalette) }
-    var appIconKey by remember { mutableStateOf(AppIconManager.getCurrentIcon(context)) }
-    var showAppIconDialog by remember { mutableStateOf(false) }
+    var isBlurEnabled by remember { mutableStateOf(settingsManager.isBlurEnabled) }
+    var isBlurDarkMode by remember { mutableStateOf(settingsManager.isBlurDarkMode) }
+    var isBlurLightMode by remember { mutableStateOf(settingsManager.isBlurLightMode) }
 
     val isSystemDark = isSystemInDarkTheme()
     val isDarkTheme = when (themeMode) {
@@ -185,20 +177,10 @@ fun SettingsScreen(
         2 -> true
         else -> isSystemDark
     }
-    val hasBlurBackground = settingsManager.isBlurEnabled && ((isDarkTheme && settingsManager.isBlurDarkMode) || (!isDarkTheme && settingsManager.isBlurLightMode))
+    val hasBlurBackground = isBlurEnabled && ((isDarkTheme && isBlurDarkMode) || (!isDarkTheme && isBlurLightMode))
     val isBlurActive = hasBlurBackground && currentSong != null
 
-    // ─── Section 2: Reproductor (Now Playing) ───
-    var isCinematicPlayerEnabled by remember { mutableStateOf(settingsManager.isCinematicPlayerEnabled) }
-    var coverShape by remember { mutableIntStateOf(settingsManager.coverShape) }
-    var progressBarStyle by remember { mutableIntStateOf(settingsManager.progressBarStyle) }
-    var isPlayerGradientBackgroundEnabled by remember { mutableStateOf(settingsManager.isPlayerGradientBackgroundEnabled) }
-    var coverSpin by remember { mutableStateOf(settingsManager.coverSpin) }
-    var coverVinylEffect by remember { mutableStateOf(settingsManager.coverVinylEffect) }
-    var useQuickPlayer by remember { mutableStateOf(settingsManager.useQuickPlayer) }
-    var showCoverShapeDialog by remember { mutableStateOf(false) }
-
-    // ─── Section 3: Audio y Reproducción ───
+    // ─── Section: Audio y Reproducción ───
     var enableHiFi by remember { mutableStateOf(settingsManager.enableHiFi) }
     var is32BitFloatEnabled by remember { mutableStateOf(settingsManager.is32BitFloatEnabled) }
     var isExclusiveModeEnabled by remember { mutableStateOf(settingsManager.isExclusiveModeEnabled) }
@@ -209,12 +191,11 @@ fun SettingsScreen(
     var stopOnTaskRemoved by remember { mutableStateOf(settingsManager.stopOnTaskRemoved) }
     var showCrossfadeDialog by remember { mutableStateOf(false) }
 
-    // ─── Section 4: Biblioteca y Organización ───
+    // ─── Section: Biblioteca y Organización ───
     var isScanningLibrary by remember { mutableStateOf(false) }
     var defaultAlbumSort by remember { mutableStateOf(settingsManager.defaultAlbumSortOption) }
     var defaultArtistSort by remember { mutableStateOf(settingsManager.defaultArtistSortOption) }
     var defaultPlaylistSort by remember { mutableStateOf(settingsManager.defaultPlaylistSortOption) }
-    var isSectionCustomizationEnabled by remember { mutableStateOf(settingsManager.isSectionCustomizationEnabled) }
     var hiddenSectionTabs by remember { mutableStateOf(settingsManager.hiddenSectionTabs) }
     var showAlbumSortDialog by remember { mutableStateOf(false) }
     var showArtistSortDialog by remember { mutableStateOf(false) }
@@ -256,18 +237,18 @@ fun SettingsScreen(
         }
     }
 
-    // ─── Section 5: Copia de Seguridad y Datos ───
+    // ─── Section: Copia de Seguridad y Datos ───
     val backupManager = remember { PlaylistBackupManager(context) }
     val musicProvider = remember { MusicProvider(context) }
     var autoSyncBackupUri by remember { mutableStateOf(settingsManager.autoSyncBackupUri) }
     var isAutoSyncEnabled by remember { mutableStateOf(settingsManager.isAutoSyncBackupEnabled) }
     var showBackupWarning by remember { mutableStateOf(settingsManager.showBackupWarning) }
 
-    // ─── Section 6: Privacidad e Inteligencia Artificial ───
+    // ─── Section: Privacidad e Inteligencia Artificial ───
     var showAiSection by remember { mutableStateOf(settingsManager.showAiSection) }
     var showResetAiDialog by remember { mutableStateOf(false) }
 
-    // ─── Section 7: Sistema y Acerca de ───
+    // ─── Section: Sistema y Acerca de ───
     var isHapticVibrationEnabled by remember { mutableStateOf(settingsManager.isHapticVibrationEnabled) }
     var isScrollToTopEnabled by remember { mutableStateOf(settingsManager.isScrollToTopEnabled) }
     var showLanguageDialog by remember { mutableStateOf(false) }
@@ -281,17 +262,9 @@ fun SettingsScreen(
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                 themeMode = settingsManager.themeMode
-                useAmoledPitchBlack = settingsManager.useAmoledPitchBlack
-                useCustomColors = settingsManager.useCustomColors
-                customColorPalette = settingsManager.customColorPalette
-                appIconKey = AppIconManager.getCurrentIcon(context)
-                isCinematicPlayerEnabled = settingsManager.isCinematicPlayerEnabled
-                coverShape = settingsManager.coverShape
-                progressBarStyle = settingsManager.progressBarStyle
-                isPlayerGradientBackgroundEnabled = settingsManager.isPlayerGradientBackgroundEnabled
-                coverSpin = settingsManager.coverSpin
-                coverVinylEffect = settingsManager.coverVinylEffect
-                useQuickPlayer = settingsManager.useQuickPlayer
+                isBlurEnabled = settingsManager.isBlurEnabled
+                isBlurDarkMode = settingsManager.isBlurDarkMode
+                isBlurLightMode = settingsManager.isBlurLightMode
                 enableHiFi = settingsManager.enableHiFi
                 is32BitFloatEnabled = settingsManager.is32BitFloatEnabled
                 isExclusiveModeEnabled = settingsManager.isExclusiveModeEnabled
@@ -303,7 +276,6 @@ fun SettingsScreen(
                 defaultAlbumSort = settingsManager.defaultAlbumSortOption
                 defaultArtistSort = settingsManager.defaultArtistSortOption
                 defaultPlaylistSort = settingsManager.defaultPlaylistSortOption
-                isSectionCustomizationEnabled = settingsManager.isSectionCustomizationEnabled
                 hiddenSectionTabs = settingsManager.hiddenSectionTabs
                 autoSyncBackupUri = settingsManager.autoSyncBackupUri
                 isAutoSyncEnabled = settingsManager.isAutoSyncBackupEnabled
@@ -409,72 +381,6 @@ fun SettingsScreen(
     }
 
     // ─── Diálogos Modales ───
-
-    if (showAppIconDialog) {
-        AppIconDialog(
-            currentIcon = appIconKey,
-            currentSong = currentSong,
-            onDismiss = { showAppIconDialog = false },
-            onSelectIcon = { newIcon ->
-                appIconKey = newIcon
-                showAppIconDialog = false
-                AppIconManager.applyAppIcon(context, newIcon)
-                Toast.makeText(context, context.getString(R.string.app_icon_applied), Toast.LENGTH_SHORT).show()
-            }
-        )
-    }
-
-    if (showCoverShapeDialog) {
-        AlertDialog(
-            onDismissRequest = { showCoverShapeDialog = false },
-            confirmButton = {},
-            containerColor = if (hasBlurBackground) (if (isDarkTheme) Color(0xFF1E1E1E).copy(alpha = 0.95f) else Color(0xFFF5F5F5).copy(alpha = 0.95f)) else MaterialTheme.colorScheme.surfaceContainerHigh,
-            title = {
-                Text(
-                    stringResource(R.string.cover_shape_title),
-                    color = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Column {
-                    val shapes = listOf(
-                        0 to stringResource(R.string.shape_default),
-                        1 to stringResource(R.string.shape_square),
-                        2 to stringResource(R.string.shape_circular)
-                    )
-                    shapes.forEach { (index, label) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    settingsManager.coverShape = index
-                                    coverShape = index
-                                    showCoverShapeDialog = false
-                                }
-                                .padding(vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = coverShape == index,
-                                onClick = null,
-                                colors = RadioButtonDefaults.colors(
-                                    selectedColor = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.primary,
-                                    unselectedColor = if (hasBlurBackground) Color.White.copy(alpha = 0.6f) else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                label,
-                                color = if (hasBlurBackground) Color.White else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                }
-            },
-            shape = RoundedCornerShape(28.dp)
-        )
-    }
 
     if (showCrossfadeDialog) {
         var tempCrossfade by remember { mutableIntStateOf(crossfadeDurationSeconds) }
@@ -807,8 +713,7 @@ fun SettingsScreen(
     }
 
     // ─── Títulos de Secciones Unificadas ───
-    val themeSectionTitle = stringResource(R.string.theme)
-    val playerSectionTitle = stringResource(R.string.media_player)
+    val visualSectionTitle = "Personalización visual"
     val audioSettingsSectionTitle = stringResource(R.string.audio_settings)
     val librarySectionTitle = stringResource(R.string.library_organization)
     val backupSectionTitle = stringResource(R.string.backup)
@@ -816,20 +721,9 @@ fun SettingsScreen(
     val systemSectionTitle = stringResource(R.string.system)
     val aboutSectionTitle = stringResource(R.string.about)
 
-    // ─── Índice Completo de Búsqueda ───
+    // ─── Índice Completo de Búsqueda (incluye acceso directo a cada pestaña de Personalización visual) ───
     val allSearchableSettings = remember(
         themeMode,
-        useAmoledPitchBlack,
-        useCustomColors,
-        customColorPalette,
-        appIconKey,
-        isCinematicPlayerEnabled,
-        coverShape,
-        progressBarStyle,
-        isPlayerGradientBackgroundEnabled,
-        coverSpin,
-        coverVinylEffect,
-        useQuickPlayer,
         enableHiFi,
         is32BitFloatEnabled,
         isExclusiveModeEnabled,
@@ -842,7 +736,6 @@ fun SettingsScreen(
         defaultAlbumSort,
         defaultArtistSort,
         defaultPlaylistSort,
-        isSectionCustomizationEnabled,
         hiddenSectionTabs,
         autoSyncBackupUri,
         isAutoSyncEnabled,
@@ -850,8 +743,6 @@ fun SettingsScreen(
         isHapticVibrationEnabled,
         isScrollToTopEnabled,
         currentLanguage,
-        themeSectionTitle,
-        playerSectionTitle,
         audioSettingsSectionTitle,
         librarySectionTitle,
         backupSectionTitle,
@@ -863,7 +754,16 @@ fun SettingsScreen(
         val hiddenCount = settingsManager.hiddenSongIds.size
 
         listOf(
-            // ── 1. TEMA Y APARIENCIA ──
+            // ── 1. PERSONALIZACIÓN VISUAL (rutas directas por pestaña) ──
+            SearchableSetting(
+                id = "visual_customization",
+                title = "Personalización visual",
+                description = "Tema, colores, reproductor, blur, fuentes y widgets",
+                section = visualSectionTitle,
+                icon = Icons.Default.AutoAwesome,
+                keywords = listOf("personalizacion", "visual", "apariencia", "diseño", "estilo", "customization"),
+                onClick = { context.startActivity(CustomizationActivity.createIntent(context, CustomizationTab.GENERAL)) }
+            ),
             SearchableSetting(
                 id = "theme_mode",
                 title = context.getString(R.string.theme_mode_title),
@@ -872,183 +772,144 @@ fun SettingsScreen(
                     2 -> context.getString(R.string.theme_dark)
                     else -> context.getString(R.string.theme_auto)
                 },
-                section = themeSectionTitle,
+                section = visualSectionTitle,
+                parentTitle = context.getString(R.string.theme),
                 icon = if (isDarkTheme) Icons.Default.DarkMode else Icons.Default.LightMode,
                 keywords = listOf("tema", "theme", "modo oscuro", "modo claro", "dark", "light", "sistema"),
-                onClick = { context.startActivity(Intent(context, ThemeSettingsActivity::class.java)) }
+                onClick = { context.startActivity(CustomizationActivity.createIntent(context, CustomizationTab.THEME)) }
             ),
             SearchableSetting(
                 id = "amoled_pitch_black",
                 title = context.getString(R.string.amoled_pitch_black),
                 description = context.getString(R.string.amoled_pitch_black_desc),
-                section = themeSectionTitle,
+                section = visualSectionTitle,
+                parentTitle = context.getString(R.string.theme),
                 icon = Icons.Default.PhoneAndroid,
                 keywords = listOf("amoled", "pitch black", "negro", "puro", "oscuro", "bateria", "oled"),
-                onClick = { context.startActivity(Intent(context, ThemeSettingsActivity::class.java)) }
+                onClick = { context.startActivity(CustomizationActivity.createIntent(context, CustomizationTab.THEME)) }
             ),
             SearchableSetting(
                 id = "use_custom_colors",
                 title = context.getString(R.string.use_custom_colors),
                 description = context.getString(R.string.use_custom_colors_desc),
-                section = themeSectionTitle,
+                section = visualSectionTitle,
+                parentTitle = context.getString(R.string.theme),
                 icon = Icons.Default.Palette,
                 keywords = listOf("colores", "colors", "paleta", "palette", "acento", "accent", "personalizado"),
-                onClick = { context.startActivity(Intent(context, ThemeSettingsActivity::class.java)) }
+                onClick = { context.startActivity(CustomizationActivity.createIntent(context, CustomizationTab.THEME)) }
             ),
             SearchableSetting(
                 id = "blur",
                 title = context.getString(R.string.blur),
                 description = context.getString(R.string.blur_desc),
-                section = themeSectionTitle,
+                section = visualSectionTitle,
+                parentTitle = context.getString(R.string.blur),
                 icon = Icons.Default.BlurOn,
                 keywords = listOf("blur", "desenfoque", "efecto blur", "vidrio", "glass", "fondo desenfocado"),
-                onClick = { context.startActivity(Intent(context, ThemeSettingsActivity::class.java)) }
+                onClick = { context.startActivity(CustomizationActivity.createIntent(context, CustomizationTab.BLUR)) }
             ),
             SearchableSetting(
                 id = "font_customization",
                 title = context.getString(R.string.font_customization),
                 description = context.getString(R.string.font_customization_desc),
-                section = themeSectionTitle,
+                section = visualSectionTitle,
+                parentTitle = context.getString(R.string.font_customization),
                 icon = Icons.Default.TextFields,
-                keywords = listOf("font", "fuente", "tipografia", "typography", "letras", "tamano"),
-                onClick = { context.startActivity(Intent(context, FontCustomizationActivity::class.java)) }
+                keywords = listOf("font", "fuente", "tipografia", "typography", "letras", "tamano", "ttf", "otf"),
+                onClick = { context.startActivity(CustomizationActivity.createIntent(context, CustomizationTab.FONT)) }
             ),
             SearchableSetting(
                 id = "app_icon",
                 title = context.getString(R.string.app_icon_title),
-                description = when (appIconKey) {
-                    AppIconManager.ICON_DYNAMIC -> context.getString(R.string.app_icon_dynamic)
-                    AppIconManager.ICON_MONO_WHITE -> context.getString(R.string.app_icon_mono_white)
-                    AppIconManager.ICON_MONO_BLACK -> context.getString(R.string.app_icon_mono_black)
-                    else -> context.getString(R.string.app_icon_default)
-                },
-                section = themeSectionTitle,
+                description = context.getString(R.string.general),
+                section = visualSectionTitle,
+                parentTitle = context.getString(R.string.general),
                 icon = Icons.Default.Apps,
                 keywords = listOf("icon", "icono", "app icon", "logo", "launcher"),
-                onClick = { showAppIconDialog = true }
-            ),
-
-            // ── 2. REPRODUCTOR (NOW PLAYING) ──
-            SearchableSetting(
-                id = "player_customization",
-                title = context.getString(R.string.player_customization),
-                description = context.getString(R.string.player_customization_desc),
-                section = playerSectionTitle,
-                icon = Icons.Default.PlayCircle,
-                keywords = listOf("player", "reproductor", "caratula", "cover", "onda", "waveform", "controles", "personalizar"),
-                onClick = { context.startActivity(Intent(context, PlayerCustomizationActivity::class.java)) }
-            ),
-            SearchableSetting(
-                id = "lyrics_on_cover",
-                title = context.getString(R.string.lyrics_on_cover_title),
-                description = context.getString(R.string.lyrics_on_cover_desc),
-                section = playerSectionTitle,
-                icon = Icons.Default.Lyrics,
-                keywords = listOf("lyrics", "letras", "cover", "caratula", "portada", "lrc", "sincronizadas"),
-                onClick = { context.startActivity(Intent(context, PlayerCustomizationActivity::class.java)) }
+                onClick = { context.startActivity(CustomizationActivity.createIntent(context, CustomizationTab.GENERAL)) }
             ),
             SearchableSetting(
                 id = "cinematic_player",
                 title = context.getString(R.string.cinematic_player),
                 description = context.getString(R.string.cinematic_player_desc),
-                section = playerSectionTitle,
+                section = visualSectionTitle,
+                parentTitle = context.getString(R.string.general),
                 icon = Icons.Default.Movie,
-                keywords = listOf("cinematic", "cinematico", "pantalla completa", "inmersivo", "capa em tela cheia"),
-                onClick = {
-                    val newVal = !isCinematicPlayerEnabled
-                    isCinematicPlayerEnabled = newVal
-                    settingsManager.isCinematicPlayerEnabled = newVal
-                }
+                keywords = listOf("cinematic", "cinematico", "pantalla completa", "inmersivo"),
+                onClick = { context.startActivity(CustomizationActivity.createIntent(context, CustomizationTab.GENERAL)) }
             ),
             SearchableSetting(
-                id = "cover_shape",
-                title = context.getString(R.string.cover_shape_title),
-                description = when (coverShape) {
-                    1 -> context.getString(R.string.shape_square)
-                    2 -> context.getString(R.string.shape_circular)
-                    else -> context.getString(R.string.shape_default)
-                },
-                section = playerSectionTitle,
-                icon = Icons.Default.Album,
-                keywords = listOf("cover shape", "forma caratula", "squircle", "cuadrada", "circulo", "redondeada"),
-                onClick = { showCoverShapeDialog = true }
-            ),
-            SearchableSetting(
-                id = "progress_bar_style",
-                title = context.getString(R.string.progress_bar_style_title),
-                description = if (progressBarStyle == 1) context.getString(R.string.progress_bar_wave) else context.getString(R.string.progress_bar_classic),
-                section = playerSectionTitle,
-                icon = Icons.Default.Equalizer,
-                keywords = listOf("progress bar", "barra de progreso", "onda", "wave", "lineal"),
-                onClick = {
-                    val newStyle = if (progressBarStyle == 1) 0 else 1
-                    progressBarStyle = newStyle
-                    settingsManager.progressBarStyle = newStyle
-                }
+                id = "player_customization",
+                title = context.getString(R.string.player_customization),
+                description = "Bloques, slots, carátula física, shaders AGSL y controles",
+                section = visualSectionTitle,
+                parentTitle = "Reproductor",
+                icon = Icons.Default.PlayCircle,
+                keywords = listOf("player", "reproductor", "caratula", "cover", "bloques", "slots", "modular", "vinilo", "casete", "cd", "jewel", "controles"),
+                onClick = { context.startActivity(CustomizationActivity.createIntent(context, CustomizationTab.PLAYER)) }
             ),
             SearchableSetting(
                 id = "player_gradient_background",
                 title = context.getString(R.string.player_gradient_background),
-                description = context.getString(R.string.player_gradient_background_desc),
-                section = playerSectionTitle,
+                description = "Degradado dinámico y motor generativo AGSL (Mesh, Vidrio, Aurora)",
+                section = visualSectionTitle,
+                parentTitle = "Reproductor",
                 icon = Icons.Default.Gradient,
-                keywords = listOf("degradado", "gradient", "fondo reproductor", "ambient", "ambiental", "desfoque"),
-                onClick = {
-                    val newVal = !isPlayerGradientBackgroundEnabled
-                    isPlayerGradientBackgroundEnabled = newVal
-                    settingsManager.isPlayerGradientBackgroundEnabled = newVal
-                }
+                keywords = listOf("degradado", "gradient", "agsl", "shader", "mesh", "aurora", "grano", "grain", "reactivo"),
+                onClick = { context.startActivity(CustomizationActivity.createIntent(context, CustomizationTab.PLAYER)) }
             ),
             SearchableSetting(
-                id = "cover_spin",
-                title = context.getString(R.string.cover_spin),
-                description = context.getString(R.string.cover_spin_desc),
-                section = playerSectionTitle,
-                icon = Icons.Default.Refresh,
-                keywords = listOf("girar", "rotar", "spin", "animacion caratula", "disco giratorio"),
-                onClick = {
-                    val newVal = !coverSpin
-                    coverSpin = newVal
-                    settingsManager.coverSpin = newVal
-                }
+                id = "progress_bar_style",
+                title = context.getString(R.string.progress_bar_style_title),
+                description = context.getString(R.string.player_customization_desc),
+                section = visualSectionTitle,
+                parentTitle = "Reproductor",
+                icon = Icons.Default.Equalizer,
+                keywords = listOf("progress bar", "barra de progreso", "onda", "wave", "lineal"),
+                onClick = { context.startActivity(CustomizationActivity.createIntent(context, CustomizationTab.PLAYER)) }
             ),
             SearchableSetting(
-                id = "cover_vinyl",
-                title = context.getString(R.string.cover_vinyl),
-                description = context.getString(R.string.cover_vinyl_desc),
-                section = playerSectionTitle,
-                icon = Icons.Default.Album,
-                keywords = listOf("vinilo", "vinyl", "disco vinilo", "anillo vinilo"),
-                onClick = {
-                    val newVal = !coverVinylEffect
-                    coverVinylEffect = newVal
-                    settingsManager.coverVinylEffect = newVal
-                }
+                id = "lyrics_on_cover",
+                title = context.getString(R.string.lyrics_on_cover_title),
+                description = context.getString(R.string.lyrics_on_cover_desc),
+                section = visualSectionTitle,
+                parentTitle = "Reproductor",
+                icon = Icons.Default.Lyrics,
+                keywords = listOf("lyrics", "letras", "cover", "caratula", "portada", "lrc", "sincronizadas"),
+                onClick = { context.startActivity(CustomizationActivity.createIntent(context, CustomizationTab.PLAYER)) }
             ),
             SearchableSetting(
                 id = "quick_player",
                 title = context.getString(R.string.quick_player),
                 description = context.getString(R.string.use_quick_player_desc),
-                section = playerSectionTitle,
+                section = visualSectionTitle,
+                parentTitle = "Reproductor",
                 icon = Icons.Default.Speed,
                 keywords = listOf("quick player", "reproductor rapido", "mini", "modal", "flotante"),
-                onClick = {
-                    val newVal = !useQuickPlayer
-                    useQuickPlayer = newVal
-                    settingsManager.useQuickPlayer = newVal
-                }
+                onClick = { context.startActivity(CustomizationActivity.createIntent(context, CustomizationTab.PLAYER)) }
             ),
             SearchableSetting(
                 id = "gesture",
                 title = context.getString(R.string.gesture),
                 description = context.getString(R.string.enable_gestures_desc),
-                section = playerSectionTitle,
+                section = visualSectionTitle,
+                parentTitle = "Reproductor",
                 icon = Icons.Default.Gesture,
                 keywords = listOf("gestos", "gesture", "swipe", "deslizar", "mini reproductor"),
-                onClick = { context.startActivity(Intent(context, PlayerCustomizationActivity::class.java)) }
+                onClick = { context.startActivity(CustomizationActivity.createIntent(context, CustomizationTab.PLAYER)) }
+            ),
+            SearchableSetting(
+                id = "widget_customization",
+                title = context.getString(R.string.widget_customization),
+                description = context.getString(R.string.widget_customization_desc),
+                section = visualSectionTitle,
+                parentTitle = "Widgets",
+                icon = Icons.Default.Widgets,
+                keywords = listOf("widget", "widgets", "pantalla inicio", "home screen", "escritorio"),
+                onClick = { context.startActivity(CustomizationActivity.createIntent(context, CustomizationTab.WIDGETS)) }
             ),
 
-            // ── 3. AUDIO Y REPRODUCCIÓN ──
+            // ── 2. AUDIO Y REPRODUCCIÓN ──
             SearchableSetting(
                 id = "equalizer",
                 title = context.getString(R.string.eq_title),
@@ -1156,7 +1017,7 @@ fun SettingsScreen(
                 }
             ),
 
-            // ── 4. BIBLIOTECA Y ORGANIZACIÓN ──
+            // ── 3. BIBLIOTECA Y ORGANIZACIÓN ──
             SearchableSetting(
                 id = "rescan_library",
                 title = context.getString(R.string.rescan_library),
@@ -1265,7 +1126,7 @@ fun SettingsScreen(
                 onClick = { showSectionCustomizationDialog = true }
             ),
 
-            // ── 5. COPIA DE SEGURIDAD Y DATOS ──
+            // ── 4. COPIA DE SEGURIDAD Y DATOS ──
             SearchableSetting(
                 id = "export_playlists",
                 title = context.getString(R.string.export_playlists),
@@ -1305,7 +1166,7 @@ fun SettingsScreen(
                 } else null
             ),
 
-            // ── 6. PRIVACIDAD E INTELIGENCIA ARTIFICIAL ──
+            // ── 5. PRIVACIDAD E INTELIGENCIA ARTIFICIAL ──
             SearchableSetting(
                 id = "show_ai_section",
                 title = context.getString(R.string.show_ai_section),
@@ -1329,7 +1190,7 @@ fun SettingsScreen(
                 onClick = { showResetAiDialog = true }
             ),
 
-            // ── 7. SISTEMA ──
+            // ── 6. SISTEMA ──
             SearchableSetting(
                 id = "haptic_vibration",
                 title = context.getString(R.string.haptic_vibration),
@@ -1355,15 +1216,6 @@ fun SettingsScreen(
                     isScrollToTopEnabled = newVal
                     settingsManager.isScrollToTopEnabled = newVal
                 }
-            ),
-            SearchableSetting(
-                id = "widget_customization",
-                title = context.getString(R.string.widget_customization),
-                description = context.getString(R.string.widget_customization_desc),
-                section = systemSectionTitle,
-                icon = Icons.Default.Widgets,
-                keywords = listOf("widget", "widgets", "pantalla inicio", "home screen"),
-                onClick = { context.startActivity(Intent(context, WidgetCustomizationActivity::class.java)) }
             ),
             SearchableSetting(
                 id = "language",
@@ -1667,103 +1519,17 @@ fun SettingsScreen(
                     }
                 } else {
                     // ──────────────────────────────────────────────
-                    // 1. TEMA Y APARIENCIA
+                    // 1. APARIENCIA / PERSONALIZACIÓN VISUAL UNIFICADA
                     // ──────────────────────────────────────────────
-                    SettingsSection(title = themeSectionTitle) {
+                    SettingsSection(title = "Apariencia") {
                         SettingsPreferenceItem(
-                            headlineText = stringResource(R.string.theme_mode_title),
-                            supportingText = when (themeMode) {
-                                1 -> stringResource(R.string.theme_light)
-                                2 -> stringResource(R.string.theme_dark)
-                                else -> stringResource(R.string.theme_auto)
-                            },
-                            icon = when (themeMode) {
-                                1 -> Icons.Default.LightMode
-                                2 -> Icons.Default.DarkMode
-                                else -> Icons.Outlined.BrightnessAuto
-                            },
-                            position = SectionPosition.FIRST,
-                            onClick = { context.startActivity(Intent(context, ThemeSettingsActivity::class.java)) }
-                        )
-
-                        SettingsPreferenceItem(
-                            headlineText = stringResource(R.string.font_customization),
-                            supportingText = stringResource(R.string.font_customization_desc),
-                            icon = Icons.Default.TextFields,
-                            position = SectionPosition.MIDDLE,
-                            onClick = { context.startActivity(Intent(context, FontCustomizationActivity::class.java)) }
-                        )
-
-                        SettingsPreferenceItem(
-                            headlineText = stringResource(R.string.app_icon_title),
-                            supportingText = when (appIconKey) {
-                                AppIconManager.ICON_DYNAMIC -> stringResource(R.string.app_icon_dynamic)
-                                AppIconManager.ICON_MONO_WHITE -> stringResource(R.string.app_icon_mono_white)
-                                AppIconManager.ICON_MONO_BLACK -> stringResource(R.string.app_icon_mono_black)
-                                else -> stringResource(R.string.app_icon_default)
-                            },
-                            icon = Icons.Default.Apps,
-                            position = SectionPosition.LAST,
-                            onClick = { showAppIconDialog = true }
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    // ──────────────────────────────────────────────
-                    // 2. REPRODUCTOR (NOW PLAYING)
-                    // ──────────────────────────────────────────────
-                    SettingsSection(title = playerSectionTitle) {
-                        SettingsPreferenceItem(
-                            headlineText = stringResource(R.string.player_customization),
-                            supportingText = stringResource(R.string.player_customization_desc),
-                            icon = Icons.Default.PlayCircle,
-                            position = SectionPosition.FIRST,
-                            onClick = { context.startActivity(Intent(context, PlayerCustomizationActivity::class.java)) }
-                        )
-
-                        SettingsPreferenceItem(
-                            headlineText = stringResource(R.string.cinematic_player),
-                            supportingText = stringResource(R.string.cinematic_player_desc),
-                            icon = Icons.Default.Movie,
-                            position = SectionPosition.MIDDLE,
-                            trailingContent = {
-                                BouncySwitch(
-                                    checked = isCinematicPlayerEnabled,
-                                    onCheckedChange = {
-                                        isCinematicPlayerEnabled = it
-                                        settingsManager.isCinematicPlayerEnabled = it
-                                    },
-                                    thumbContent = {
-                                        Icon(
-                                            imageVector = if (isCinematicPlayerEnabled) Icons.Default.Check else Icons.Default.Close,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(SwitchDefaults.IconSize)
-                                        )
-                                    }
-                                )
-                            }
-                        )
-
-                        SettingsPreferenceItem(
-                            headlineText = stringResource(R.string.player_gradient_background),
-                            supportingText = stringResource(R.string.player_gradient_background_desc),
-                            icon = Icons.Default.Gradient,
-                            position = SectionPosition.LAST,
-                            trailingContent = {
-                                BouncySwitch(
-                                    checked = isPlayerGradientBackgroundEnabled,
-                                    onCheckedChange = {
-                                        isPlayerGradientBackgroundEnabled = it
-                                        settingsManager.isPlayerGradientBackgroundEnabled = it
-                                    },
-                                    thumbContent = {
-                                        Icon(
-                                            imageVector = if (isPlayerGradientBackgroundEnabled) Icons.Default.Check else Icons.Default.Close,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(SwitchDefaults.IconSize)
-                                        )
-                                    }
+                            headlineText = "Personalización visual",
+                            supportingText = "Tema, colores, reproductor, blur, fuentes y widgets",
+                            icon = Icons.Default.AutoAwesome,
+                            position = SectionPosition.SINGLE,
+                            onClick = {
+                                context.startActivity(
+                                    CustomizationActivity.createIntent(context, CustomizationTab.GENERAL)
                                 )
                             }
                         )
@@ -1772,7 +1538,7 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(16.dp))
 
                     // ──────────────────────────────────────────────
-                    // 3. AUDIO Y REPRODUCCIÓN
+                    // 2. AUDIO Y REPRODUCCIÓN
                     // ──────────────────────────────────────────────
                     SettingsSection(title = audioSettingsSectionTitle) {
                         SettingsPreferenceItem(
@@ -1810,7 +1576,7 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(16.dp))
 
                     // ──────────────────────────────────────────────
-                    // 4. BIBLIOTECA Y ORGANIZACIÓN
+                    // 3. BIBLIOTECA Y ORGANIZACIÓN
                     // ──────────────────────────────────────────────
                     SettingsSection(title = librarySectionTitle) {
                         SettingsPreferenceItem(
@@ -1912,7 +1678,7 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(16.dp))
 
                     // ──────────────────────────────────────────────
-                    // 5. COPIA DE SEGURIDAD Y DATOS
+                    // 4. COPIA DE SEGURIDAD Y DATOS
                     // ──────────────────────────────────────────────
                     SettingsSection(title = backupSectionTitle) {
                         if (showBackupWarning) {
@@ -1977,7 +1743,7 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(16.dp))
 
                     // ──────────────────────────────────────────────
-                    // 6. PRIVACIDAD E INTELIGENCIA ARTIFICIAL
+                    // 5. PRIVACIDAD E INTELIGENCIA ARTIFICIAL
                     // ──────────────────────────────────────────────
                     SettingsSection(title = privacyAiSectionTitle) {
                         SettingsPreferenceItem(
@@ -2051,7 +1817,7 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(16.dp))
 
                     // ──────────────────────────────────────────────
-                    // 7. SISTEMA
+                    // 6. SISTEMA
                     // ──────────────────────────────────────────────
                     SettingsSection(title = systemSectionTitle) {
                         SettingsPreferenceItem(
@@ -2101,14 +1867,6 @@ fun SettingsScreen(
                         )
 
                         SettingsPreferenceItem(
-                            headlineText = stringResource(R.string.widget_customization),
-                            supportingText = stringResource(R.string.widget_customization_desc),
-                            icon = Icons.Default.Widgets,
-                            position = SectionPosition.MIDDLE,
-                            onClick = { context.startActivity(Intent(context, WidgetCustomizationActivity::class.java)) }
-                        )
-
-                        SettingsPreferenceItem(
                             headlineText = stringResource(R.string.language),
                             supportingText = when (currentLanguage) {
                                 "en" -> stringResource(R.string.lang_english)
@@ -2132,7 +1890,7 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(16.dp))
 
                     // ──────────────────────────────────────────────
-                    // 8. ABOUT
+                    // 7. ACERCA DE
                     // ──────────────────────────────────────────────
                     SettingsSection(title = aboutSectionTitle) {
                         SettingsPreferenceItem(
