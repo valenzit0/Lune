@@ -1200,13 +1200,13 @@ object WidgetRenderEngine {
 
         val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = trackColor
-            style = Paint.Style.STROKE
+            this.style = Paint.Style.STROKE
             strokeWidth = strokeW
             strokeCap = Paint.Cap.ROUND
         }
         val activePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = activeColor
-            style = Paint.Style.STROKE
+            this.style = Paint.Style.STROKE
             strokeWidth = strokeW
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
@@ -1251,7 +1251,7 @@ object WidgetRenderEngine {
         // Indicador (thumb) sutil
         val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = activeColor
-            style = Paint.Style.FILL
+            this.style = Paint.Style.FILL
         }
         canvas.drawCircle(thumbX, cy, strokeW * 0.85f, thumbPaint)
         return out
