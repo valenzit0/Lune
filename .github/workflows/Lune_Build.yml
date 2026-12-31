@@ -84,6 +84,23 @@ jobs:
           VERSION=$(grep versionName app/build.gradle.kts | head -1 | sed 's/.*"\(.*\)".*/\1/')
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
+      - name: Prepare release notes
+        if: ${{ !inputs.test_build }}
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          awk -v heading="## Lune v${VERSION}" '
+            $0 == heading { found=1; print; next }
+            found && /^## / { exit }
+            found { print }
+            END { if (!found) exit 1 }
+          ' CHANGELOG.md > release-notes.md
+
+          if [ ! -s release-notes.md ]; then
+            echo "::error::No se encontraron notas para Lune v${VERSION} en CHANGELOG.md."
+            exit 1
+          fi
+
       - name: Make gradlew executable
         run: chmod +x gradlew
 
@@ -111,4 +128,5 @@ jobs:
         with:
           tag_name: ${{ steps.version.outputs.version }}
           name: Lune ${{ steps.version.outputs.version }}
+          body_path: release-notes.md
           files: app/build/outputs/apk/release/*apk
