@@ -1,0 +1,6 @@
+• Nuevos Widgets V2 con fondos desenfocados, sólidos, dinámicos, cristal y shaders AGSL animados.
+• Carátulas coleccionables en el widget: Vinilo, Funda + Vinilo, Estuche CD, Circular y Cuadrada.
+• Soporte para tamaños 4x3 y 4x4 con mini-cola interactiva, barra de progreso en vivo y letras sincronizadas (.lrc).
+• Nuevo editor de widgets con vista previa 1:1 en tiempo real (tamaños, modo sin música y Día/Noche).
+• Efecto de Dinámica reescrito con compresión multibanda nativa y limitador estéreo: los presets Light, Medium, Strong y Night ya se aplican correctamente.
+• Mejoras de estabilidad y rendimiento en el servicio de reproducción y las acciones del widget.
