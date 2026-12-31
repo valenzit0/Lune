@@ -1,4 +1,4 @@
-## Lune v2.4.1
+## Lune v2.4.2
 
 ### Novedades
 * **Widgets rediseñados (Motor V2):**
